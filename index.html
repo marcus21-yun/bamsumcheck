@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+<link rel="icon" href="data:,">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>밤숨체크 신호등 — 나의 어젯밤 밤숨보기</title>
@@ -513,6 +514,29 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
   .modal-body{padding:0 !important;overflow:visible !important}
   .report-sheet{width:210mm !important;min-height:296.8mm !important;height:296.8mm !important;margin:0 !important;box-shadow:none !important;zoom:1 !important;overflow:hidden}
 }
+
+/* 3D glass bedroom */
+#gl3d{position:absolute;inset:0;width:100%;height:100%;z-index:1;display:none}
+.stage-card.has-3d #gl3d{display:block}
+.stage-card.has-3d .view-toggle{display:flex}
+.stage-card.has-3d #scene{visibility:hidden}
+.view-toggle{position:absolute;right:12px;top:12px;z-index:4;display:none;gap:6px}
+.view-toggle button{appearance:none;border:1px solid rgba(191,219,254,.45);background:rgba(15,23,42,.55);color:#E0ECFF;font-size:12px;font-weight:800;border-radius:999px;padding:6px 11px;cursor:pointer;backdrop-filter:blur(8px)}
+.view-toggle button[aria-pressed="true"]{background:#60A5FA;border-color:#60A5FA;color:#07162e}
+.stage-card.has-3d .zero-chip{left:14px;right:auto;z-index:3}
+.stage-card.has-3d .scene-overlay,.stage-card.has-3d .live-badge{z-index:3}
+@media (max-width:600px){
+  .view-toggle{top:auto;bottom:8px;right:8px}
+  .view-toggle button{font-size:11px;padding:5px 8px}
+  .stage-card.has-3d .zero-chip{left:8px;bottom:8px}
+}
+.stage-card.has-3d{ }
+@media (max-width:600px){
+  .stage-card.has-3d{padding-bottom:42px;background:#0b1220}
+  .stage-card.has-3d #gl3d{bottom:42px;height:auto}
+}
+.review-note{margin:8px 0 0;font-size:12px;line-height:1.55;color:#B6C6DC}
+.speed{flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -876,7 +900,9 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
               <!-- state tint -->
               <rect class="state-tint" width="640" height="340" pointer-events="none"/>
             </svg>
-
+            <canvas id="gl3d" aria-hidden="true"></canvas>
+            <div class="view-toggle" role="group" aria-label="시점"><button type="button" id="viewWide" aria-pressed="true">침실 전체</button><button type="button" id="viewClose" aria-pressed="false">코·입 클로즈업</button></div>
+            
             <div class="scene-overlay">
               <div class="clock-chip"><span id="clockText">23:00</span><small id="dayTag">Day 0 · 복약 전</small></div>
               <div class="state-chip" id="stateChip" data-state="calm">고른 숨결</div>
@@ -957,11 +983,14 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
               <button type="button" data-speed="1" aria-pressed="false">1×</button>
               <button type="button" data-speed="10" class="active" aria-pressed="true">10×</button>
               <button type="button" data-speed="60" aria-pressed="false">60×</button>
+              <button type="button" data-speed="8" aria-pressed="false" title="하룻밤을 약 30초 만에 봅니다">30초</button>
+              <button type="button" data-speed="4" aria-pressed="false" title="하룻밤을 약 60초 만에 봅니다">60초</button>
             </div>
             <input type="range" id="timeSlider" min="0" max="480" value="0" step="1" aria-label="밤 시간 슬라이더 — 23시부터 07시까지">
             <button type="button" class="ghost-btn" id="morningBtn">아침 결과 보기 →</button>
           </div>
-          <div class="speed-hint">10× = 하룻밤 약 24초 · 60× = 약 4초 · 1× = 4분. 슬라이더를 끌거나 파형을 눌러도 시간이 바로 움직입니다.</div>
+          <div class="speed-hint">30초·60초 = 하룻밤을 약 30초·약 60초 만에 빠르게 봅니다 · 10× = 약 24초 · 60× = 약 4초 · 1× = 4분. 슬라이더를 끌거나 파형을 눌러도 시간이 바로 움직입니다.</div>
+          <p class="review-note" id="reviewNote">빠르게 돌려보면 기침·코골이·숨 멈춤 의심 구간이 하룻밤 동안 어떻게 반복되는지 차분히 볼 수 있습니다. 반복되는 구간이 보이면 기록과 함께 전문가와 상의해 볼 수 있습니다. 진단이 아니며, 가정용 비의료기기 참고 화면입니다.</p>
         </div>
 
         <!-- SMOOTH WAVE + 7-DAY TREND -->
@@ -1710,6 +1739,21 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
 
   /* ============ 8. Sync UI (single state -> everything) ============ */
   var lastTipState = '';
+  var heldState = '';
+  var heldUntil = 0;
+  function holdFastState(raw){
+    var fast = state.playing && (state.speed === 8 || state.speed === 4 || state.speed >= 10);
+    var now = performance.now();
+    if (!fast){ heldState = ''; heldUntil = 0; return raw; }
+    if (raw !== 'calm'){
+      if (heldState !== raw){ heldState = raw; heldUntil = now + 1800; }
+      else if (now > heldUntil) heldUntil = now + 400;
+      return raw;
+    }
+    if (heldState && now < heldUntil) return heldState;
+    heldState = '';
+    return raw;
+  }
   function syncUI(){
     var d = DAYS[state.day];
     var c = countsUpTo(state.simTime);
@@ -1719,6 +1763,7 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
     heroClock.textContent = timeStr;
     heroDay.textContent = d.short;
     var st = stateAt(state.simTime);
+    st = holdFastState(st);
     scene.setAttribute('data-state', st);
     scene.setAttribute('data-char', state.char);
     stateChip.textContent = STATE_META[st].chip;
@@ -1740,8 +1785,7 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
     updateSky(state.simTime);
     if (st !== lastTipState){
       lastTipState = st;
-      if (st !== 'calm' || state.playing) showTip(st, '지금 구간 · ' + timeStr);
-      else if (st === 'calm' && !state.resultShown) showTip('calm', '지금 구간 · ' + d.label);
+      showTip(st, '지금 구간 · ' + timeStr);
     }
   }
   function showTip(kind, kickerPrefix){
@@ -1830,6 +1874,7 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
   });
 
   function seek(t, fromSlider){
+    heldState = ''; heldUntil = 0;
     state.playing = false;
     state.simTime = clamp(t, 0, NIGHT_MIN);
     syncUI();
@@ -2526,6 +2571,16 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
     resizeWave(); resizeLiveWave();
   });
   init();
+})();
+</script>
+<script src="vendor/three.min.js"></script>
+<script src="scene3d.js"></script>
+<script>
+(function(){
+  var wide=document.getElementById('viewWide'), close=document.getElementById('viewClose');
+  function setView(c){ if(window.Bamsum3D) window.Bamsum3D.setClose(c); wide.setAttribute('aria-pressed', c?'false':'true'); close.setAttribute('aria-pressed', c?'true':'false'); }
+  wide.addEventListener('click', function(){ setView(false); });
+  close.addEventListener('click', function(){ setView(true); });
 })();
 </script>
 </body>
