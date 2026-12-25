@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>밤숨체크 신호등 — 나의 어젯밤 밤숨보기</title>
+<meta name="description" content="잠들기 전 아무것도 차지 않고, 3일만 켜면 끝. 무착용 음향 기반 야간 기침·숨 멈춤 스크리닝과 복약 초기 3일 기록 → 의사용 1장 PDF. 가정용 비의료기기 스크리닝·판단 보조.">
+<style>
+:root{
+  --navy:#0F172A; --night:#0B1220; --slate:#334155; --muted:#64748B; --line:#E2E8F0; --bg:#F4F7FA;
+  --teal:#0D9488; --teal-ink:#0F766E; --teal-soft:#CCFBF1; --mint:#5EEAD4;
+  --green:#16A34A; --green-ink:#15803D; --green-soft:#DCFCE7;
+  --amber:#CA8A04; --amber-ink:#A16207; --amber-soft:#FEF3C7;
+  --red:#DC2626; --red-ink:#B91C1C; --red-soft:#FEE2E2;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+html,body{margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR','Noto Sans CJK KR',sans-serif;background:var(--bg);color:#1E293B;line-height:1.62;word-break:keep-all;-webkit-text-size-adjust:100%}
+b,strong{font-weight:700}
+button{font-family:inherit}
+a{color:inherit}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+.kicker{font-size:12px;font-weight:800;letter-spacing:.14em;color:#5EEAD4;margin-bottom:8px}
+.kicker.dark{color:var(--teal-ink)}
+
+/* top bar */
+.topbar{position:sticky;top:0;z-index:40;background:rgba(15,23,42,.94);backdrop-filter:blur(8px);color:#fff}
+.topbar-inner{display:flex;align-items:center;gap:14px;justify-content:space-between;height:58px;max-width:1120px;margin:0 auto;padding:0 20px}
+.brand{font-weight:800;letter-spacing:-.01em;font-size:16px;white-space:nowrap}
+.brand small{font-weight:600;color:#5EEAD4;margin-left:7px;font-size:11.5px;letter-spacing:.04em}
+.nav{display:flex;gap:20px;font-size:13px;color:#CBD5E1}
+.nav a{text-decoration:none}
+.nav a:hover{color:#fff}
+.cta-mini{background:var(--teal);color:#fff;text-decoration:none;font-size:12.5px;font-weight:800;border-radius:999px;padding:8px 14px;white-space:nowrap}
+.cta-mini:hover{background:#0F766E}
+@media(max-width:820px){.nav{display:none}}
+@media(max-width:520px){.brand small{display:none}.topbar-inner{padding:0 14px;gap:8px}.cta-mini{padding:7px 10px;font-size:11.5px}.wrap{padding:0 16px}}
+
+/* hero */
+.hero{background:radial-gradient(900px 480px at 86% -10%, rgba(45,212,191,.30), rgba(45,212,191,0) 62%), linear-gradient(135deg,#0F172A 0%,#12303a 62%,#0F172A 100%);color:#fff;padding:54px 0 50px;position:relative;overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:1.12fr .88fr;gap:34px;align-items:center}
+.hero-badge{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;color:#CCFBF1;background:rgba(13,148,136,.24);border:1px solid rgba(94,234,212,.4);border-radius:999px;padding:5px 12px;margin-bottom:16px}
+.hero h1{margin:0 0 14px;font-size:44px;line-height:1.16;letter-spacing:-.035em;font-weight:800}
+.hero h1 em{font-style:normal;color:#5EEAD4}
+.hero p.lead{margin:0 0 24px;font-size:16px;color:#CBD5E1;max-width:560px;line-height:1.7}
+.hero-cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:22px}
+.btn-hero{appearance:none;display:inline-block;border:none;cursor:pointer;text-decoration:none;background:#2DD4BF;color:#062420;font-size:17px;font-weight:800;border-radius:14px;padding:15px 24px;letter-spacing:-.01em;box-shadow:0 10px 26px rgba(45,212,191,.28);transition:transform .15s, box-shadow .15s}
+.btn-hero:hover{transform:translateY(-2px);box-shadow:0 14px 30px rgba(45,212,191,.36)}
+.btn-hero small{font-weight:700;font-size:12.5px;margin-left:8px;opacity:.72}
+.btn-line{color:#E2E8F0;text-decoration:none;font-size:14px;font-weight:700;border:1px solid rgba(148,163,184,.45);border-radius:12px;padding:12px 16px}
+.btn-line:hover{background:rgba(255,255,255,.06)}
+.hero-chips{display:flex;gap:8px;flex-wrap:wrap}
+.hchip{font-size:11.5px;font-weight:700;color:#CCFBF1;background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.3);border-radius:999px;padding:5px 11px}
+
+/* hero preview card */
+.hero-card{background:rgba(255,255,255,.055);border:1px solid rgba(148,163,184,.28);border-radius:22px;padding:20px 20px 18px;backdrop-filter:blur(4px)}
+.hero-card .hc-k{font-size:11px;font-weight:800;letter-spacing:.14em;color:#94A3B8;margin-bottom:12px}
+.hc-clock{font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.hc-clock small{font-size:14px;font-weight:700;color:#5EEAD4;margin-left:8px}
+.hc-bar{display:flex;align-items:flex-end;gap:3px;height:56px;margin:14px 0 10px}
+.hc-bar i{flex:1;background:linear-gradient(180deg,#5EEAD4,#0D9488);border-radius:3px 3px 0 0;opacity:.9}
+.hc-bar i.y{background:linear-gradient(180deg,#FCD34D,#CA8A04)}
+.hc-bar i.r{background:linear-gradient(180deg,#F87171,#DC2626)}
+.hc-ticks{display:flex;justify-content:space-between;font-size:10.5px;color:#94A3B8}
+.hc-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:#CBD5E1;margin-top:12px}
+.hc-legend span{display:inline-flex;align-items:center;gap:5px}
+.hc-legend i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.hc-legend .g{background:#2DD4BF}.hc-legend .y{background:#FCD34D}.hc-legend .r{background:#F87171}
+@media(max-width:880px){.hero-grid{grid-template-columns:1fr}.hero h1{font-size:34px}.hero{padding:38px 0 36px}}
+
+/* generic section */
+.section{padding:62px 0}
+.section h2{margin:0 0 10px;font-size:30px;line-height:1.25;letter-spacing:-.03em;color:var(--navy);font-weight:800}
+.section .sub{margin:0 0 26px;color:var(--muted);font-size:14.5px;max-width:760px}
+@media(max-width:640px){.section{padding:44px 0}.section h2{font-size:24px}}
+
+/* simulator */
+.sim-section{padding-top:54px}
+.sim-head{max-width:760px;margin-bottom:20px}
+.sim-head .kicker{color:var(--teal-ink)}
+.sim-head p{margin:0;color:var(--muted);font-size:14.5px}
+.sim{background:linear-gradient(160deg,#0B1220 0%,#0F1F2C 55%,#0B1220 100%);color:#E2E8F0;border-radius:26px;padding:22px;box-shadow:0 24px 60px rgba(15,23,42,.28);border:1px solid rgba(94,234,212,.14)}
+.sim-top{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.mini-label{font-size:11.5px;font-weight:800;letter-spacing:.06em;color:#94A3B8;margin-bottom:7px}
+.mini-label span{font-weight:500;color:#64748B;letter-spacing:0;margin-left:6px}
+.char-picker{display:flex;gap:7px;flex-wrap:wrap}
+.char-btn{appearance:none;border:1px solid rgba(148,163,184,.35);background:rgba(255,255,255,.04);color:#CBD5E1;font-size:12.5px;font-weight:700;border-radius:999px;padding:7px 12px;cursor:pointer;transition:all .15s}
+.char-btn:hover{border-color:rgba(94,234,212,.6);color:#fff}
+.char-btn.active{background:#2DD4BF;border-color:#2DD4BF;color:#062420}
+.day-tabs{display:inline-flex;background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.28);border-radius:12px;padding:3px;gap:3px}
+.day-btn{appearance:none;border:none;background:transparent;color:#94A3B8;font-size:12.5px;font-weight:800;border-radius:9px;padding:7px 12px;cursor:pointer;white-space:nowrap}
+.day-btn.active{background:#F8FAFC;color:#0F172A}
+.sim-grid{display:grid;grid-template-columns:1.18fr .82fr;gap:14px}
+@media(max-width:900px){.sim-grid{grid-template-columns:1fr}}
+.stage-card{position:relative;border-radius:18px;overflow:hidden;border:1px solid rgba(148,163,184,.25);background:#0B1220}
+.scene{display:block;width:100%;height:auto}
+.scene .char{display:none}
+.scene[data-char="minimal"] .char-minimal,
+.scene[data-char="office"] .char-office,
+.scene[data-char="elder"] .char-elder,
+.scene[data-char="bear"] .char-bear{display:block}
+.scene .ripples{opacity:0}
+.scene[data-state="snore"] .ripples{opacity:1}
+.scene[data-state="snore"] .ripples circle{animation:ripple 1.6s ease-out infinite}
+.scene[data-state="snore"] .ripples circle:nth-child(2){animation-delay:.5s}
+.scene[data-state="snore"] .ripples circle:nth-child(3){animation-delay:1s}
+@keyframes ripple{0%{opacity:.75;transform:scale(.86)}100%{opacity:0;transform:scale(1.28)}}
+.scene .ripples circle{transform-box:fill-box;transform-origin:center}
+.scene[data-state="cough"] .stage-shake{animation:shake .38s ease-in-out}
+@keyframes shake{0%,100%{transform:translate(0,0)}25%{transform:translate(-3px,1px)}50%{transform:translate(3px,-1px)}75%{transform:translate(-2px,0)}}
+.scene .apnea-mark{opacity:0;transition:opacity .25s}
+.scene[data-state="apnea"] .apnea-mark{opacity:1}
+.scene .zzz{opacity:.8}
+.scene[data-state="apnea"] .zzz{opacity:.25}
+.scene-overlay{position:absolute;left:14px;top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.clock-chip{background:rgba(15,23,42,.72);border:1px solid rgba(148,163,184,.32);border-radius:12px;padding:6px 11px;display:flex;align-items:baseline;gap:8px}
+.clock-chip #clockText{font-size:20px;font-weight:800;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.clock-chip small{font-size:10.5px;font-weight:700;color:#5EEAD4}
+.state-chip{background:rgba(13,148,136,.22);border:1px solid rgba(94,234,212,.4);color:#CCFBF1;border-radius:999px;padding:5px 11px;font-size:11.5px;font-weight:800}
+.state-chip[data-state="snore"]{background:rgba(202,138,4,.24);border-color:rgba(252,211,77,.55);color:#FDE68A}
+.state-chip[data-state="cough"]{background:rgba(202,138,4,.24);border-color:rgba(252,211,77,.55);color:#FDE68A}
+.state-chip[data-state="apnea"]{background:rgba(220,38,38,.24);border-color:rgba(248,113,113,.55);color:#FCA5A5}
+.zero-chip{position:absolute;right:14px;bottom:12px;background:rgba(15,23,42,.72);border:1px solid rgba(94,234,212,.35);border-radius:10px;padding:5px 10px;font-size:11px;color:#94A3B8}
+.zero-chip b{color:#5EEAD4;font-variant-numeric:tabular-nums}
+.side-col{display:flex;flex-direction:column;gap:12px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.24);border-radius:14px;padding:11px 13px}
+.stat .sl{font-size:11px;font-weight:700;color:#94A3B8;margin-bottom:2px}
+.stat .sv{font-size:25px;font-weight:800;letter-spacing:-.02em;line-height:1.15;color:#F8FAFC;font-variant-numeric:tabular-nums}
+.stat .sv small{font-size:12px;font-weight:700;color:#94A3B8;margin-left:3px}
+.tip-card{background:rgba(13,148,136,.14);border:1px solid rgba(94,234,212,.32);border-radius:16px;padding:13px 15px;flex:1}
+.tip-k{font-size:10.5px;font-weight:800;letter-spacing:.1em;color:#5EEAD4;margin-bottom:4px}
+.tip-t{font-size:15.5px;font-weight:800;color:#F0FDFA;margin-bottom:4px}
+.tip-d{font-size:12.8px;color:#CBD5E1;line-height:1.6}
+
+.wave-card{margin-top:14px;background:rgba(255,255,255,.04);border:1px solid rgba(148,163,184,.24);border-radius:18px;padding:14px 15px 13px}
+.wave-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;font-weight:800;color:#94A3B8;letter-spacing:.02em;margin-bottom:8px}
+.legend{display:flex;align-items:center;gap:6px;font-weight:600;color:#94A3B8;font-size:11px;flex-wrap:wrap}
+.legend i{width:9px;height:9px;border-radius:50%;display:inline-block;margin-left:7px}
+.legend i:first-child{margin-left:0}
+.lg.cough{background:#FCD34D}.lg.snore{background:#F59E0B}.lg.apnea{background:#F87171}
+#wave{display:block;width:100%;height:120px;border-radius:10px;background:rgba(2,6,23,.55)}
+.tl-track{position:relative;height:26px;margin-top:9px;background:rgba(148,163,184,.16);border-radius:8px;overflow:visible}
+.tl-fill{position:absolute;left:0;top:0;bottom:0;width:0%;background:linear-gradient(90deg,rgba(13,148,136,.45),rgba(45,212,191,.55));border-radius:8px 0 0 8px;pointer-events:none}
+.tl-events{position:absolute;inset:0}
+.tl-ev{position:absolute;top:50%;transform:translate(-50%,-50%);width:15px;height:15px;border-radius:50%;border:2px solid #0B1220;cursor:pointer;padding:0;background:#FCD34D}
+.tl-ev.snore{width:9px;height:9px;background:#F59E0B;border-width:1.5px}
+.tl-ev.apnea{width:17px;height:17px;background:#F87171}
+.tl-ev:focus-visible{outline:2px solid #5EEAD4;outline-offset:2px}
+.tl-ev:hover{box-shadow:0 0 0 3px rgba(94,234,212,.35)}
+.tl-ticks{display:flex;justify-content:space-between;font-size:10.5px;color:#64748B;margin-top:5px;font-variant-numeric:tabular-nums}
+.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:11px}
+.play-btn{appearance:none;border:none;background:#2DD4BF;color:#062420;font-size:14px;font-weight:800;border-radius:12px;padding:10px 16px;cursor:pointer;white-space:nowrap}
+.play-btn:hover{background:#5EEAD4}
+.ghost-btn{appearance:none;border:1px solid rgba(148,163,184,.4);background:rgba(255,255,255,.04);color:#E2E8F0;font-size:13px;font-weight:700;border-radius:12px;padding:9px 13px;cursor:pointer;white-space:nowrap}
+.ghost-btn:hover{background:rgba(255,255,255,.1)}
+.speed{display:inline-flex;background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.28);border-radius:10px;padding:2px;gap:2px}
+.speed button{appearance:none;border:none;background:transparent;color:#94A3B8;font-size:12px;font-weight:800;border-radius:8px;padding:6px 10px;cursor:pointer}
+.speed button.active{background:#F8FAFC;color:#0F172A}
+#timeSlider{flex:1;min-width:150px;accent-color:#2DD4BF;height:26px;cursor:pointer}
+.speed-hint{font-size:11px;color:#64748B;margin-top:7px}
+@media(max-width:640px){
+  .sim{padding:16px;border-radius:20px}
+  .stat .sv{font-size:21px}
+  .controls{gap:8px}
+  .play-btn{padding:9px 13px;font-size:13px}
+}
+
+/* morning panel */
+.morning{margin-top:14px;background:rgba(255,255,255,.055);border:1px solid rgba(94,234,212,.32);border-radius:18px;padding:16px 17px}
+.m-head{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.m-head h3{margin:2px 0 0;font-size:19px;font-weight:800;letter-spacing:-.02em;color:#F8FAFC}
+.m-note{font-size:11.5px;color:#94A3B8}
+.rf-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+@media(max-width:820px){.rf-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:480px){.rf-grid{grid-template-columns:1fr}}
+.rf-item{display:flex;align-items:center;gap:8px;border:1px solid rgba(148,163,184,.3);border-radius:11px;padding:9px 10px;font-size:12.5px;font-weight:700;color:#E2E8F0;cursor:pointer;user-select:none;background:rgba(255,255,255,.03)}
+.rf-item input{width:17px;height:17px;accent-color:#DC2626;flex:none;margin:0;cursor:pointer}
+.rf-item.checked{background:rgba(220,38,38,.18);border-color:rgba(248,113,113,.6);color:#FECACA}
+.m-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.result{margin-top:14px;border-radius:16px;padding:15px 16px;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;border:1px solid rgba(148,163,184,.3);background:rgba(255,255,255,.05)}
+.result.green{background:rgba(22,163,74,.14);border-color:rgba(134,239,172,.5)}
+.result.amber{background:rgba(202,138,4,.16);border-color:rgba(253,230,138,.5)}
+.result.red{background:rgba(220,38,38,.18);border-color:rgba(252,165,165,.55)}
+.result-orb{width:46px;height:46px;border-radius:50%;flex:none;background:#CA8A04;box-shadow:0 0 0 7px rgba(202,138,4,.2)}
+.result.green .result-orb{background:#16A34A;box-shadow:0 0 0 7px rgba(22,163,74,.2)}
+.result.amber .result-orb{background:#CA8A04}
+.result.red .result-orb{background:#DC2626;box-shadow:0 0 0 7px rgba(220,38,38,.22)}
+.result-main{flex:1;min-width:230px}
+.result-kicker{font-size:10.5px;font-weight:800;letter-spacing:.1em;color:#94A3B8}
+.result-title{font-size:23px;font-weight:800;letter-spacing:-.02em;line-height:1.2;color:#F8FAFC}
+.result.green .result-title{color:#86EFAC}.result.amber .result-title{color:#FDE68A}.result.red .result-title{color:#FCA5A5}
+.result-action{font-size:13px;font-weight:700;color:#CBD5E1;margin-top:2px}
+.result ul{margin:8px 0 0;padding:0 0 0 17px;font-size:12.6px;color:#CBD5E1;line-height:1.55}
+.result-cta{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.result-cta .tiny{font-size:10.5px;color:#94A3B8}
+.sim-note{font-size:11.5px;color:#64748B;margin-top:11px;line-height:1.55}
+.sim-note b{color:#94A3B8}
+
+/* 3-level signal */
+.sig-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}
+@media(max-width:820px){.sig-grid{grid-template-columns:1fr}}
+.sig-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:20px 20px 18px;box-shadow:0 1px 2px rgba(15,23,42,.04);border-top:5px solid var(--teal)}
+.sig-card.g{border-top-color:var(--green)}
+.sig-card.y{border-top-color:var(--amber)}
+.sig-card.r{border-top-color:var(--red)}
+.sig-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.sig-orb{width:34px;height:34px;border-radius:50%;flex:none}
+.sig-card.g .sig-orb{background:var(--green);box-shadow:0 0 0 6px rgba(22,163,74,.15)}
+.sig-card.y .sig-orb{background:var(--amber);box-shadow:0 0 0 6px rgba(202,138,4,.16)}
+.sig-card.r .sig-orb{background:var(--red);box-shadow:0 0 0 6px rgba(220,38,38,.16)}
+.sig-name{font-size:19px;font-weight:800;letter-spacing:-.02em}
+.sig-card.g .sig-name{color:var(--green-ink)}.sig-card.y .sig-name{color:var(--amber-ink)}.sig-card.r .sig-name{color:var(--red-ink)}
+.sig-card dl{margin:0;display:grid;grid-template-columns:64px 1fr;gap:6px 8px;font-size:13px}
+.sig-card dt{font-weight:700;color:var(--muted)}
+.sig-card dd{margin:0;color:var(--slate)}
+.sig-card .sig-note{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+.step0{display:flex;gap:14px;align-items:flex-start;background:#FEF2F2;border:1px solid #FECACA;border-radius:18px;padding:16px 18px;flex-wrap:wrap}
+.step0-badge{background:var(--red);color:#fff;font-size:12px;font-weight:800;border-radius:9px;padding:5px 10px;flex:none}
+.step0-body{flex:1;min-width:240px}
+.step0-title{font-size:16px;font-weight:800;color:#991B1B;margin-bottom:4px}
+.step0 p{margin:0 0 10px;font-size:13px;color:#7F1D1D;line-height:1.65}
+.rf-chips{display:flex;gap:7px;flex-wrap:wrap}
+.rf-chip{background:#fff;border:1px solid #FCA5A5;color:#7F1D1D;font-size:12px;font-weight:700;border-radius:9px;padding:5px 10px}
+
+/* survey */
+.survey{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stat-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
+@media(max-width:820px){.stat-cards{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.stat-cards{grid-template-columns:1fr}}
+.statcard{border:1px solid var(--line);border-radius:16px;padding:15px 16px;background:#F8FAFC}
+.statcard .num{font-size:30px;font-weight:800;letter-spacing:-.03em;color:var(--navy);line-height:1.1}
+.statcard .num small{font-size:13px;font-weight:700;color:var(--muted);margin-left:2px}
+.statcard .lab{font-size:12.5px;font-weight:700;color:var(--slate);margin-top:3px}
+.statcard .lab span{display:block;font-weight:500;color:var(--muted);font-size:11.5px;margin-top:2px}
+.statcard.teal{background:#F0FDFA;border-color:#99F6E4}
+.statcard.teal .num{color:var(--teal-ink)}
+.quote-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:820px){.quote-grid{grid-template-columns:1fr}}
+.qcard{background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:14px;padding:15px 17px}
+.qcard .q{font-size:13.8px;font-weight:700;color:var(--navy);line-height:1.65}
+.qcard .a{font-size:11.5px;color:var(--muted);margin-top:8px}
+.src{font-size:11.5px;color:var(--muted);margin-top:14px}
+
+/* demo placeholder */
+.demo-box{display:grid;grid-template-columns:1.1fr .9fr;gap:24px;align-items:center;background:linear-gradient(135deg,#0F172A,#134E4A);color:#E2E8F0;border-radius:24px;padding:28px 28px}
+@media(max-width:880px){.demo-box{grid-template-columns:1fr}}
+.demo-box h2{color:#fff}
+.demo-box p{color:#CBD5E1;font-size:14px;margin:0 0 14px}
+.demo-box .url{font-size:13px;font-weight:800;color:#5EEAD4;margin-top:14px;text-decoration:none;display:inline-block;word-break:break-all}
+.demo-steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.demo-steps li{background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.28);border-radius:12px;padding:10px 13px;font-size:13px;color:#E2E8F0}
+.demo-badge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.08em;color:#FDE68A;background:rgba(202,138,4,.22);border:1px solid rgba(253,230,138,.4);border-radius:999px;padding:4px 10px;margin-bottom:10px}
+
+/* footer / disclaimer */
+footer{background:#0F172A;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-height:1.7}
+.disclaimer{background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.24);border-radius:14px;padding:14px 16px;color:#CBD5E1;margin-bottom:14px}
+.disclaimer b{color:#E2E8F0}
+.foot-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
+/* modal & report (A4) */
+.modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.72);z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:18px 12px;overflow:auto}
+.modal-backdrop[hidden]{display:none}
+.modal{background:#F1F5F9;border-radius:16px;width:100%;max-width:880px;box-shadow:0 24px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;max-height:calc(100vh - 36px);overflow:hidden}
+.modal-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 15px;background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.modal-title{font-size:14px;font-weight:800;color:var(--navy)}
+.modal-actions{display:flex;gap:8px}
+.btn-primary{background:var(--navy);color:#fff;border:none;border-radius:11px;padding:9px 14px;font-size:13px;font-weight:800;cursor:pointer}
+.btn-ghost{background:#fff;color:var(--slate);border:1px solid var(--line);border-radius:11px;padding:8px 13px;font-size:12.5px;font-weight:700;cursor:pointer}
+.modal-body{padding:16px 12px 24px;overflow:auto;-webkit-overflow-scrolling:touch}
+
+.report-sheet{width:210mm;min-height:296.8mm;margin:0 auto;background:#fff;color:#1E293B;padding:10mm 13mm 8mm;font-size:9.2pt;line-height:1.5;box-shadow:0 8px 30px rgba(15,23,42,.18);display:flex;flex-direction:column}
+.rs-top{display:flex;justify-content:space-between;align-items:center;border-bottom:1.2pt solid #0F172A;padding-bottom:2.8mm;margin-bottom:3.2mm;gap:6mm}
+.rs-brand{font-size:13.5pt;font-weight:800;color:#0F172A;letter-spacing:-.02em}
+.rs-brand span{font-size:7.6pt;font-weight:800;color:#0D9488;letter-spacing:.1em;margin-left:2mm}
+.rs-badge{font-size:7.8pt;font-weight:800;color:#B91C1C;background:#FEF2F2;border:.6pt solid #FCA5A5;border-radius:10mm;padding:1.3mm 3mm;white-space:nowrap}
+.rs-patient{display:flex;justify-content:space-between;gap:3mm;background:#F8FAFC;border:.5pt solid #E2E8F0;border-radius:2.4mm;padding:3mm 4mm;margin-bottom:3mm}
+.rs-patient .nm{font-size:13pt;font-weight:800;color:#0F172A;line-height:1.25}
+.rs-patient .nm small{font-size:9pt;font-weight:700;color:#64748B;margin-left:1.8mm}
+.rs-patient .meta{font-size:8.1pt;color:#475569;margin-top:.6mm}
+.rs-side{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:1mm;flex:none}
+.rs-pill{font-size:7.5pt;font-weight:800;border-radius:10mm;padding:.9mm 2.6mm;white-space:nowrap}
+.rs-pill.teal{background:#CCFBF1;color:#0F766E}
+.rs-pill.slate{background:#E2E8F0;color:#475569}
+.rs-signal{display:flex;align-items:center;gap:4mm;border-radius:2.8mm;padding:3mm 4.4mm;margin-bottom:3mm;border:.7pt solid}
+.rs-signal.green{background:#F0FDF4;border-color:#86EFAC;border-left:1.8mm solid #16A34A}
+.rs-signal.amber{background:#FFFBEB;border-color:#FDE68A;border-left:1.8mm solid #CA8A04}
+.rs-signal.red{background:#FEF2F2;border-color:#FCA5A5;border-left:1.8mm solid #DC2626}
+.rs-orb{width:11mm;height:11mm;border-radius:50%;flex:none}
+.rs-signal.green .rs-orb{background:#16A34A;box-shadow:0 0 0 2mm #DCFCE7}
+.rs-signal.amber .rs-orb{background:#CA8A04;box-shadow:0 0 0 2mm #FEF3C7}
+.rs-signal.red .rs-orb{background:#DC2626;box-shadow:0 0 0 2mm #FEE2E2}
+.rs-signal .k{font-size:7.2pt;font-weight:800;letter-spacing:.08em;color:#64748B}
+.rs-signal .t{font-size:17pt;font-weight:800;line-height:1.2;letter-spacing:-.02em}
+.rs-signal.green .t{color:#15803D}.rs-signal.amber .t{color:#A16207}.rs-signal.red .t{color:#B91C1C}
+.rs-signal .d{font-size:8.1pt;color:#475569;line-height:1.45;margin-top:.5mm}
+.rs-h2{font-size:10pt;font-weight:800;color:#0F172A;margin:0 0 1.6mm;display:flex;align-items:center;gap:1.8mm}
+.rs-h2::before{content:"";width:1.2mm;height:4.2mm;background:#0D9488;border-radius:.6mm}
+.rs-h2 .hint{margin-left:auto;font-size:7.1pt;font-weight:400;color:#64748B}
+.rs-rf{border:.5pt solid #E2E8F0;border-radius:2.4mm;padding:2.4mm 3.2mm;margin-bottom:2.8mm}
+.rs-rf-table{width:100%;border-collapse:collapse;margin-bottom:1.8mm}
+.rs-rf-table td{border:.5pt solid #E2E8F0;padding:1.5mm 1.4mm;text-align:center}
+.rs-rf-table .q{font-size:7.1pt;color:#94A3B8;display:block}
+.rs-rf-table .a{font-size:8.1pt;font-weight:800;display:block;margin-top:.4mm}
+.rs-rf-table .a.no{color:#15803D}.rs-rf-table .a.yes{color:#B91C1C}
+.rs-rule{font-size:7.7pt;font-weight:800;color:#B91C1C;background:#FEF2F2;border:.5pt solid #FECACA;border-radius:1.8mm;padding:1.7mm 2.5mm;line-height:1.45}
+.rs-rule.ok{color:#0F766E;background:#F0FDFA;border-color:#99F6E4}
+.rs-table{width:100%;border-collapse:collapse;font-size:8.3pt;margin-bottom:2.8mm}
+.rs-table th{background:#0F172A;color:#fff;font-size:7.3pt;font-weight:800;padding:1.7mm 1.5mm;text-align:center}
+.rs-table th:first-child{text-align:left;padding-left:2.5mm}
+.rs-table td{border-bottom:.5pt solid #E2E8F0;padding:1.6mm 1.5mm;text-align:center}
+.rs-table td:first-child{text-align:left;font-weight:800;color:#0F172A;padding-left:2.5mm}
+.rs-table tr:nth-child(even) td{background:#F8FAFC}
+.rs-table .down{color:#0F766E;font-weight:800}.rs-table .same{color:#A16207;font-weight:800}
+.rs-rationale{border:.5pt solid #E2E8F0;border-radius:2.4mm;padding:2.5mm 3.4mm;margin-bottom:2.8mm;background:#F8FAFC}
+.rs-rationale .row{display:flex;gap:2.2mm;align-items:flex-start;margin-top:1.4mm}
+.rs-rationale .row:first-child{margin-top:0}
+.rs-rationale .n{width:5.2mm;height:5.2mm;border-radius:50%;background:#0D9488;color:#fff;font-size:7pt;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex:none;margin-top:.3mm}
+.rs-rationale .rt{font-size:8.3pt;color:#334155;line-height:1.5}
+.rs-foot{margin-top:auto;border-top:.6pt solid #CBD5E1;padding-top:2mm;display:flex;justify-content:space-between;gap:5mm;align-items:flex-end}
+.rs-foot .note{font-size:6.8pt;color:#64748B;line-height:1.5}
+.rs-foot .right{text-align:right;font-size:6.8pt;color:#94A3B8;flex:none}
+.rs-foot .right .pg{font-size:8.3pt;font-weight:800;color:#0F172A}
+@media screen and (max-width:1240px){.report-sheet{zoom:.76}}
+@media screen and (max-width:900px){.report-sheet{zoom:.62}}
+@media screen and (max-width:640px){.report-sheet{zoom:.44}}
+
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto}
+  .scene *{animation:none !important}
+}
+
+@media print{
+  @page{size:A4;margin:0}
+  html,body{background:#fff !important;margin:0 !important;padding:0 !important}
+  body > *:not(#modal){display:none !important}
+  .modal-backdrop{position:static !important;display:block !important;background:#fff !important;padding:0 !important;overflow:visible !important}
+  .modal{display:block !important;max-width:none !important;max-height:none !important;width:100% !important;background:#fff !important;border-radius:0 !important;box-shadow:none !important;overflow:visible !important}
+  .modal-bar{display:none !important}
+  .modal-body{padding:0 !important;overflow:visible !important}
+  .report-sheet{width:210mm !important;min-height:296.8mm !important;height:296.8mm !important;margin:0 !important;box-shadow:none !important;zoom:1 !important;overflow:hidden}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">밤숨체크 신호등<small>BAMSUM SIGNAL</small></div>
+    <nav class="nav" aria-label="섹션 이동">
+      <a href="#simulator">나의 어젯밤 밤숨보기</a>
+      <a href="#signal">3단계 신호등</a>
+      <a href="#survey">설문 33명</a>
+      <a href="#demo">라이브 데모</a>
+    </nav>
+    <a class="cta-mini" href="#simulator">나의 어젯밤 밤숨보기</a>
+  </div>
+</header>
+
+<main>
+  <!-- HERO -->
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="hero-badge">무착용 야간 스크리닝 · 가정용 비의료기기 · D-Health Link 2026</span>
+        <h1>잠들기 전 아무것도 차지 않고,<br><em>3일만 켜면 끝.</em></h1>
+        <p class="lead">밤 11시 → 아침 7시. 아무도 보지 못한 어젯밤의 <b style="color:#E2E8F0">기침 · 코골이 · 숨 멈춤</b>을 30초 동안 차분히 보여 드립니다. 겁주지 않고요 — <b style="color:#E2E8F0">“아, 내 밤이 이랬구나 → 고쳐야겠다”</b>를 느끼게 해 드립니다.</p>
+        <div class="hero-cta">
+          <a class="btn-hero" href="#simulator" id="heroCta">나의 어젯밤 밤숨보기 <small>30초 →</small></a>
+          <a class="btn-line" href="#signal">3단계 신호등 보기</a>
+        </div>
+        <div class="hero-chips">
+          <span class="hchip">웨어러블 0</span>
+          <span class="hchip">카메라 0</span>
+          <span class="hchip">원본 오디오 저장 0 B</span>
+          <span class="hchip">의사용 1장 PDF</span>
+          <span class="hchip">겁주는 경고 없음</span>
+        </div>
+      </div>
+      <aside class="hero-card" aria-label="하룻밤 미리보기">
+        <div class="hc-k">ONE NIGHT · 23:00 → 07:00</div>
+        <div class="hc-clock" id="heroClock">02:14<small>어젯밤</small></div>
+        <div class="hc-bar" id="heroBars" aria-hidden="true"></div>
+        <div class="hc-ticks"><span>23:00</span><span>01:00</span><span>03:00</span><span>05:00</span><span>07:00</span></div>
+        <div class="hc-legend">
+          <span><i class="y"></i>기침</span>
+          <span><i class="y" style="background:#F59E0B"></i>코골이</span>
+          <span><i class="r"></i>숨 멈춤 정적</span>
+          <span><i class="g"></i>고른 숨결</span>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- SIMULATOR -->
+  <section class="section sim-section" id="simulator">
+    <div class="wrap">
+      <div class="sim-head">
+        <div class="kicker dark">하룻밤 30초 시뮬레이션 · ONE-NIGHT SIMULATOR</div>
+        <h2>나의 어젯밤 밤숨보기</h2>
+        <p>가상의 밤입니다 — 카메라 0, 녹음 원본 저장 0 B. 재생하거나 시간을 직접 끌어 보세요. 내 가상 수면 캐릭터를 고르고, Day 0 → Day 3으로 밤이 어떻게 달라지는지 차분히 보면 됩니다.</p>
+      </div>
+
+      <div class="sim" id="sim">
+        <div class="sim-top">
+          <div class="char-block">
+            <div class="mini-label">가상 수면 캐릭터 <span>같은 밤, 다른 자리 (기억됩니다)</span></div>
+            <div class="char-picker" role="group" aria-label="가상 수면 캐릭터 선택">
+              <button type="button" class="char-btn" data-char="minimal" aria-pressed="false">미니멀 실루엣</button>
+              <button type="button" class="char-btn" data-char="office" aria-pressed="false">직장인 본인</button>
+              <button type="button" class="char-btn" data-char="elder" aria-pressed="false">어르신 부모님</button>
+              <button type="button" class="char-btn" data-char="bear" aria-pressed="false">포근한 곰</button>
+            </div>
+          </div>
+          <div class="day-block">
+            <div class="mini-label">관찰하는 밤 <span>복약 전 → 3일</span></div>
+            <div class="day-tabs" role="tablist" aria-label="관찰하는 밤 선택">
+              <button type="button" role="tab" class="day-btn" data-day="d0" aria-selected="true">Day 0 · 복약 전</button>
+              <button type="button" role="tab" class="day-btn" data-day="d1" aria-selected="false">Day 1</button>
+              <button type="button" role="tab" class="day-btn" data-day="d3" aria-selected="false">Day 3</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sim-grid">
+          <div class="stage-card">
+            <svg id="scene" class="scene" data-char="minimal" data-state="calm" viewBox="0 0 640 340" role="img" aria-label="가상 침실과 자고 있는 가상 수면 캐릭터 — 밤 타임라인에 맞춰 호흡·기침·코골이·숨 멈춤이 움직입니다">
+              <defs>
+                <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#0B1424"/><stop offset="1" stop-color="#12303A"/>
+                </linearGradient>
+                <linearGradient id="blanketGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#1F4A57"/><stop offset="1" stop-color="#15323C"/>
+                </linearGradient>
+                <linearGradient id="pillowGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#E2E8F0"/><stop offset="1" stop-color="#94A3B8"/>
+                </linearGradient>
+                <radialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0" stop-color="#FDE68A" stop-opacity=".35"/><stop offset="1" stop-color="#FDE68A" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <rect width="640" height="340" fill="url(#bgGrad)"/>
+              <!-- window + moon -->
+              <circle cx="548" cy="60" r="70" fill="url(#moonGlow)"/>
+              <circle cx="548" cy="60" r="24" fill="#FDE68A" opacity=".92"/>
+              <circle cx="558" cy="52" r="20" fill="#0B1424" opacity=".9"/>
+              <rect x="490" y="26" width="116" height="112" rx="10" fill="none" stroke="#2B4A57" stroke-width="2.5"/>
+              <line x1="548" y1="26" x2="548" y2="138" stroke="#2B4A57" stroke-width="2"/>
+              <line x1="490" y1="82" x2="606" y2="82" stroke="#2B4A57" stroke-width="2"/>
+              <g fill="#E2E8F0" opacity=".7">
+                <circle cx="60" cy="40" r="1.6"/><circle cx="130" cy="72" r="1.3"/><circle cx="225" cy="34" r="1.5"/>
+                <circle cx="330" cy="58" r="1.2"/><circle cx="420" cy="30" r="1.5"/><circle cx="468" cy="100" r="1.2"/>
+                <circle cx="96" cy="112" r="1.2"/><circle cx="292" cy="104" r="1.1"/>
+              </g>
+              <!-- nightstand -->
+              <rect x="28" y="214" width="86" height="76" rx="8" fill="#15323C"/>
+              <rect x="42" y="190" width="30" height="26" rx="4" fill="#1F4A57"/>
+              <rect x="48" y="178" width="18" height="14" rx="3" fill="#2DD4BF" opacity=".55"/>
+              <!-- bed -->
+              <rect x="70" y="200" width="530" height="26" rx="8" fill="#1B3A45"/>
+              <rect x="70" y="226" width="530" height="88" rx="10" fill="#122B34"/>
+              <rect x="86" y="236" width="498" height="12" rx="6" fill="#0E222A"/>
+              <!-- pillow -->
+              <rect x="104" y="176" width="190" height="58" rx="26" fill="url(#pillowGrad)" opacity=".95"/>
+              <!-- shaking group: character + blanket -->
+              <g class="stage-shake">
+                <!-- blanket -->
+                <path d="M232 192 C 300 170, 520 176, 588 210 L 588 282 C 560 296, 500 292, 470 282 C 420 296, 360 288, 320 278 C 280 288, 240 270, 228 252 Z" fill="url(#blanketGrad)"/>
+                <path d="M250 238 C 320 250, 420 250, 560 232" fill="none" stroke="#2DD4BF" stroke-opacity=".22" stroke-width="2"/>
+                <path d="M250 262 C 330 272, 440 272, 566 254" fill="none" stroke="#2DD4BF" stroke-opacity=".16" stroke-width="2"/>
+
+                <!-- CHARACTERS (one visible via data-char) -->
+                <g class="char char-minimal" data-c="minimal">
+                  <g class="breathe">
+                    <circle cx="196" cy="146" r="34" fill="#0F2A33"/>
+                    <path d="M170 138 q10 7 20 0" fill="none" stroke="#5EEAD4" stroke-width="2.6" stroke-linecap="round" opacity=".85"/>
+                    <path d="M202 138 q10 7 20 0" fill="none" stroke="#5EEAD4" stroke-width="2.6" stroke-linecap="round" opacity=".85"/>
+                    <path d="M186 166 q10 4 20 0" fill="none" stroke="#5EEAD4" stroke-width="2.2" stroke-linecap="round" opacity=".5"/>
+                  </g>
+                </g>
+                <g class="char char-office" data-c="office">
+                  <g class="breathe">
+                    <circle cx="196" cy="146" r="34" fill="#F1C9A5"/>
+                    <path d="M162 140 C 164 112, 228 108, 232 140 C 218 128, 196 124, 176 132 C 170 134, 165 137, 162 140 Z" fill="#1E293B"/>
+                    <circle cx="181" cy="146" r="10" fill="none" stroke="#0F172A" stroke-width="2.2"/>
+                    <circle cx="211" cy="146" r="10" fill="none" stroke="#0F172A" stroke-width="2.2"/>
+                    <line x1="191" y1="146" x2="201" y2="146" stroke="#0F172A" stroke-width="2.2"/>
+                    <path d="M178 164 q18 8 36 0" fill="none" stroke="#8A5A3B" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M160 186 L196 170 L232 186 L196 198 Z" fill="#E2E8F0"/>
+                    <path d="M196 178 L189 196 L196 206 L203 196 Z" fill="#0D9488"/>
+                  </g>
+                </g>
+                <g class="char char-elder" data-c="elder">
+                  <g class="breathe">
+                    <circle cx="196" cy="146" r="34" fill="#EFCDB3"/>
+                    <circle cx="196" cy="110" r="17" fill="#CBD5E1"/>
+                    <path d="M164 144 C 168 122, 224 122, 228 144 C 218 132, 204 128, 196 128 C 186 128, 172 134, 164 144 Z" fill="#E2E8F0"/>
+                    <path d="M176 144 q9 5 16 0" fill="none" stroke="#64748B" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M200 144 q9 5 16 0" fill="none" stroke="#64748B" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M184 168 q12 4 24 0" fill="none" stroke="#A16207" stroke-width="2" stroke-linecap="round" opacity=".75"/>
+                    <path d="M158 190 Q196 172 234 190 L 234 204 L 158 204 Z" fill="#9A8FA8"/>
+                  </g>
+                </g>
+                <g class="char char-bear" data-c="bear">
+                  <g class="breathe">
+                    <circle cx="170" cy="117" r="12" fill="#8B5E3C"/>
+                    <circle cx="222" cy="117" r="12" fill="#8B5E3C"/>
+                    <circle cx="170" cy="117" r="6" fill="#C08B60"/>
+                    <circle cx="222" cy="117" r="6" fill="#C08B60"/>
+                    <circle cx="196" cy="148" r="36" fill="#9C6B45"/>
+                    <ellipse cx="196" cy="164" rx="17" ry="12" fill="#E6C9A8"/>
+                    <ellipse cx="196" cy="158" rx="6" ry="4.5" fill="#4A2E1A"/>
+                    <path d="M176 142 q8 5 15 0" fill="none" stroke="#4A2E1A" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M201 142 q8 5 15 0" fill="none" stroke="#4A2E1A" stroke-width="2.4" stroke-linecap="round"/>
+                    <circle cx="168" cy="158" r="5.5" fill="#FCA5A5" opacity=".45"/>
+                    <circle cx="224" cy="158" r="5.5" fill="#FCA5A5" opacity=".45"/>
+                  </g>
+                </g>
+
+                <!-- zzz -->
+                <g class="zzz" fill="#5EEAD4" font-family="sans-serif" font-weight="700">
+                  <text x="250" y="116" font-size="15" opacity=".8">z</text>
+                  <text x="266" y="100" font-size="19" opacity=".6">z</text>
+                  <text x="286" y="82" font-size="23" opacity=".4">z</text>
+                </g>
+                <!-- snore ripples around head -->
+                <g class="ripples" fill="none" stroke="#FCD34D" stroke-width="2.4">
+                  <circle cx="300" cy="126" r="34"/>
+                  <circle cx="300" cy="126" r="34"/>
+                  <circle cx="300" cy="126" r="34"/>
+                </g>
+                <!-- apnea flat line -->
+                <g class="apnea-mark">
+                  <line x1="300" y1="132" x2="376" y2="132" stroke="#F87171" stroke-width="3" stroke-linecap="round"/>
+                  <text x="384" y="137" fill="#FCA5A5" font-family="sans-serif" font-size="12" font-weight="700">숨이 잠잠</text>
+                </g>
+              </g>
+              <!-- floor line -->
+              <rect x="0" y="314" width="640" height="26" fill="#08101C"/>
+            </svg>
+            <div class="scene-overlay">
+              <div class="clock-chip"><span id="clockText">23:00</span><small id="dayTag">Day 0 · 복약 전</small></div>
+              <div class="state-chip" id="stateChip" data-state="calm">고른 숨결</div>
+            </div>
+            <div class="zero-chip">저장된 원본 오디오 <b id="zeroBytes">0 B</b></div>
+          </div>
+
+          <div class="side-col">
+            <div class="stat-grid">
+              <div class="stat"><div class="sl">야간 기침</div><div class="sv"><span id="statCough">0</span><small>회</small></div></div>
+              <div class="stat"><div class="sl">코골이</div><div class="sv"><span id="statSnore">0</span><small>분</small></div></div>
+              <div class="stat"><div class="sl">숨 멈춤 의심 정적</div><div class="sv"><span id="statApnea">0</span><small>회</small></div></div>
+              <div class="stat"><div class="sl">가장 긴 정적</div><div class="sv"><span id="statMax">–</span></div></div>
+            </div>
+            <div class="tip-card" id="tipCard" aria-live="polite">
+              <div class="tip-k" id="tipKicker">지금 구간</div>
+              <div class="tip-t" id="tipTitle">고른 숨결</div>
+              <div class="tip-d" id="tipText">조용한 밤이에요. 호흡이 고르게 이어지고 있습니다. 재생을 누르거나 타임라인의 표시를 눌러 보세요.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wave-card">
+          <div class="wave-head">
+            <span>밤의 파형 — 23:00 → 07:00</span>
+            <span class="legend"><i class="lg cough"></i>기침 <i class="lg snore"></i>코골이 <i class="lg apnea"></i>숨 멈춤 정적</span>
+          </div>
+          <canvas id="wave" height="120" aria-label="밤 파형과 이벤트 표시"></canvas>
+          <div class="tl-track" id="tlTrack">
+            <div class="tl-fill" id="tlFill"></div>
+            <div class="tl-events" id="tlEvents"></div>
+          </div>
+          <div class="tl-ticks"><span>23:00</span><span>01:00</span><span>03:00</span><span>05:00</span><span>07:00</span></div>
+          <div class="controls">
+            <button type="button" class="play-btn" id="playBtn" aria-label="재생">▶ 재생</button>
+            <div class="speed" role="group" aria-label="배속">
+              <button type="button" data-speed="1" aria-pressed="false">1×</button>
+              <button type="button" data-speed="10" class="active" aria-pressed="true">10×</button>
+              <button type="button" data-speed="60" aria-pressed="false">60×</button>
+            </div>
+            <input type="range" id="timeSlider" min="0" max="480" value="0" step="1" aria-label="밤 시간 슬라이더 — 23시부터 07시까지">
+            <button type="button" class="ghost-btn" id="morningBtn">아침 결과 보기 →</button>
+          </div>
+          <div class="speed-hint">10× = 하룻밤 약 24초 (하룻밤 30초 시뮬레이션) · 60× = 4초 · 1× = 4분. 슬라이더를 끌어도 시간이 바로 움직입니다.</div>
+        </div>
+
+        <div class="morning" id="morning" hidden>
+          <div class="m-head">
+            <div>
+              <div class="mini-label" style="color:#5EEAD4;margin-bottom:2px">07:00 · 아침 1탭</div>
+              <h3>아침 1탭 Red Flag 체크</h3>
+            </div>
+            <span class="m-note">하나라도 해당하면 GERD·펙수클루 비교를 건너뛰고 즉시 진료 권장</span>
+          </div>
+          <div class="rf-grid" id="rfGrid">
+            <label class="rf-item"><input type="checkbox" data-rf="0"><span>피가래(객혈)</span></label>
+            <label class="rf-item"><input type="checkbox" data-rf="1"><span>누우면 숨참(기좌호흡)</span></label>
+            <label class="rf-item"><input type="checkbox" data-rf="2"><span>발열·체중감소</span></label>
+            <label class="rf-item"><input type="checkbox" data-rf="3"><span>2~3주 이상 지속</span></label>
+            <label class="rf-item"><input type="checkbox" data-rf="4"><span>다리 부종</span></label>
+          </div>
+          <div class="m-actions">
+            <button type="button" class="play-btn" id="checkBtn">오늘 아침 신호등 보기</button>
+            <button type="button" class="ghost-btn" id="resetBtn">처음부터 다시</button>
+          </div>
+          <div class="result" id="result" hidden>
+            <div class="result-orb" aria-hidden="true"></div>
+            <div class="result-main">
+              <div class="result-kicker">3-LEVEL SIGNAL · 오늘 아침</div>
+              <div class="result-title" id="resultTitle"></div>
+              <div class="result-action" id="resultAction"></div>
+              <ul id="resultReasons"></ul>
+            </div>
+            <div class="result-cta">
+              <button type="button" class="play-btn" id="pdfBtn">의사용 1장 A4 PDF 보기</button>
+              <span class="tiny">미리보기에서 인쇄 · PDF 저장</span>
+            </div>
+          </div>
+        </div>
+        <div class="sim-note">※ 화면의 밤은 <b>가상 예시 데이터</b>입니다. 카메라 촬영 0 · 녹음 원본 저장 <b>0 B</b>(30초 링버퍼 즉시 파기, 숫자 요약 JSON만). 신호등 판정은 고정 코드 규칙 엔진이 확정하며, 진단·확정·복약 중단이 아닙니다.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3-LEVEL SIGNAL -->
+  <section class="section" id="signal" style="padding-top:8px">
+    <div class="wrap">
+      <div class="kicker dark">3단계 신호등 · NEXT ACTION</div>
+      <h2>진단이 아니라, 오늘 아침의 다음 행동</h2>
+      <p class="sub">신호등 판정은 생성형 AI가 아니라 고정 코드 규칙 엔진이 확정합니다. 1장 PDF 문구도 결정론적 템플릿이 채웁니다(언어모델 0MB · 환각 0% · 완전 오프라인).</p>
+      <div class="sig-grid">
+        <article class="sig-card g">
+          <div class="sig-top"><div class="sig-orb"></div><div class="sig-name">지켜보기</div></div>
+          <dl>
+            <dt>조건</dt><dd>3일 연속 기침·정적 변화 없음(악화 없이 안정)</dd>
+            <dt>다음 행동</dt><dd>현재 습관·약 유지</dd>
+            <dt>산출물</dt><dd>아침 1줄 요약</dd>
+          </dl>
+          <div class="sig-note">“좋아지는 방향이에요. 지금처럼 유지하세요.”</div>
+        </article>
+        <article class="sig-card y">
+          <div class="sig-top"><div class="sig-orb"></div><div class="sig-name">약·습관 재점검</div></div>
+          <dl>
+            <dt>조건</dt><dd>역류·기침약 3일 복용 후에도 새벽 기침이 줄지 않음</dd>
+            <dt>다음 행동</dt><dd>담당 의사 상담 (약 변경·추가 검사 논의)</dd>
+            <dt>산출물</dt><dd>의사용 1장 PDF</dd>
+          </dl>
+          <div class="sig-note">복약 초기 3일 베이스라인과 변화 추세를 1장으로.</div>
+        </article>
+        <article class="sig-card r">
+          <div class="sig-top"><div class="sig-orb"></div><div class="sig-name">병원·검사 권장</div></div>
+          <dl>
+            <dt>조건</dt><dd>숨 멈춤 의심 정적·심한 코골이가 3일 이상 반복</dd>
+            <dt>다음 행동</dt><dd>급여 요건 자가체크 + 수면클리닉 방문</dd>
+            <dt>산출물</dt><dd>의사용 1장 PDF (수면클리닉용)</dd>
+          </dl>
+          <div class="sig-note">검사 전 ‘갈 만한지’ 거름망 — 수면다원검사를 대체하지 않습니다.</div>
+        </article>
+      </div>
+      <div class="step0">
+        <div class="step0-badge">0단계</div>
+        <div class="step0-body">
+          <div class="step0-title">아침 1탭 Red Flag Safety Triage — 신호등보다 먼저, 무조건 우선</div>
+          <p>야간 기침은 GERD만이 아니라 후비루·기침형 천식과도 겹치고, 드물게 심부전/폐부종 · 결핵/폐렴/COPD · 폐암/ILD · ACE 억제제 부작용 신호일 수 있습니다. 아래 5문항 중 <b>하나라도 체크되면 GERD·펙수클루 3일 비교를 즉시 건너뛰고 🔴 즉시 호흡기·심장내과 진료 권장 PDF만</b> 출력합니다.</p>
+          <div class="rf-chips">
+            <span class="rf-chip">▢ 피가래(객혈)</span>
+            <span class="rf-chip">▢ 누우면 숨참(기좌호흡)</span>
+            <span class="rf-chip">▢ 발열·체중감소</span>
+            <span class="rf-chip">▢ 2~3주 이상 지속</span>
+            <span class="rf-chip">▢ 다리 부종</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SURVEY -->
+  <section class="section survey" id="survey">
+    <div class="wrap">
+      <div class="kicker dark">2026-12-25 응답 마감 · 픽플리 33명</div>
+      <h2>33명이 말해 준 것</h2>
+      <p class="sub">20문항 설문 · 응답 33명 · 트랩 문항 32/33 통과(97%) · 폼 내 중복 0명. 확정 수치로만 씁니다.</p>
+      <div class="stat-cards">
+        <div class="statcard teal"><div class="num">61%<small> 20/33</small></div><div class="lab">유료 의향<span>1천원대 6 · 2천원대 8 · 5천원대 5 · 1만원대 1 / 무료만 13</span></div></div>
+        <div class="statcard teal"><div class="num">91%<small> 30/33</small></div><div class="lab">대웅제약·병원 연계 긍정<span>무료·보험 적용 시 사용 20 + 유료로도 신뢰 10</span></div></div>
+        <div class="statcard"><div class="num">52%<small> 17/33</small></div><div class="lab">아침 1장 기능 1위 — 의사에게 바로 보여 주는 1장 PDF<span>72시간 비교 그래프 8 · 생활 습관 안내 8</span></div></div>
+        <div class="statcard teal"><div class="num">97%<small> 32/33</small></div><div class="lab">펙수클루 복약 전/후 3일 비교 “도움 된다”<span>매우 12 + 조금 20 · 해당 없음 1</span></div></div>
+        <div class="statcard"><div class="num">45%<small> 15/33</small></div><div class="lab">프라이버시 1위 — 녹음 원본 저장·전송 없음<span>기기 안 숫자만 추출 후 즉시 삭제 · ‘원본이 남지 않는 방식’ 23/33(70%)</span></div></div>
+        <div class="statcard"><div class="num">45%<small> 15/33</small></div><div class="lab">“겁을 주는 경고(무호흡 위험!)”가 싫다<span>뻔한 조언 16 · 요란한 알림 16 · 점수·랭킹 7 (복수 응답)</span></div></div>
+      </div>
+
+      <div class="quote-grid">
+        <div class="qcard">
+          <div class="q">“남편이 먼저 잠들면 숨이 멈추는데 무서워서 흔들면 숨이 다시 돌아오고 잠에서 깨지는 않습니다. 병원 좀 가라고 얘기했으나 말을 듣지 않습니다.”</div>
+          <div class="a">배우자(가족)를 위해 알아보는 응답 · 트랩 통과 · 원문 인용</div>
+        </div>
+        <div class="qcard">
+          <div class="q">“새벽에 기침하거나 속쓰려 잠이 깸 - 잠시 앉아서 쉬다가 진정되면 다시 누움 - 아침에 일어나면 머리아프고 띵함”</div>
+          <div class="a">본인(40~50대) · 트랩 통과 · 원문 인용</div>
+        </div>
+        <div class="qcard">
+          <div class="q">“눕는 자세에 따라 코가 막힘. 바로 누워자면 수면 무호흡 증상으로 숨이 차서 깸. 병원에서는 하비갑개 비대 판정 내렸지만 수술 미루고 약물로 버티는 중”</div>
+          <div class="a">본인(40~50대) · 트랩 통과 · 원문 인용</div>
+        </div>
+      </div>
+      <p class="src">출처: 픽플리 [밤숨체크] 20문항 설문 최종 33건 (응답 2026-12-22 07:10 ~ 12-24 23:16 KST, 2026-12-25 오전 응답 마감). 응답자 비식별 · 자유응답 원문 그대로.</p>
+    </div>
+  </section>
+
+  <!-- LIVE DEMO PLACEHOLDER -->
+  <section class="section" id="demo">
+    <div class="wrap">
+      <div class="demo-box">
+        <div>
+          <span class="demo-badge">LIVE DEMO · 12/31 공개 예정</span>
+          <h2>라이브 데모는 곧 열려요</h2>
+          <p>이 페이지는 랜딩 초안입니다. 실제 라이브 데모에서는 브라우저 마이크(Web Audio)로 <b style="color:#E2E8F0">온디바이스 실시간 감지</b>를 체험하고, 아침 1탭 Red Flag → 3단계 신호등 → <b style="color:#E2E8F0">원클릭 의사용 1장 A4 PDF</b>까지 이어집니다. 카메라 0 · 원본 오디오 저장 0 B는 그대로입니다.</p>
+          <a class="btn-hero" href="#simulator" style="font-size:15px;padding:12px 18px">나의 어젯밤 밤숨보기 체험 →</a>
+          <a class="url" href="https://marcus21-yun.github.io/bamsumcheck/">https://marcus21-yun.github.io/bamsumcheck/</a>
+        </div>
+        <ol class="demo-steps">
+          <li>① Web Audio 온디바이스 실시간 탐지 데모 + 원본 저장 0 B 표시</li>
+          <li>② 아침 1탭 Red Flag 체크 → 3단계 신호등</li>
+          <li>③ 샘플 3일 데이터(측정값) → 원클릭 의사용 1장 A4 PDF 출력</li>
+          <li>④ GitHub Pages 배포</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="disclaimer">
+      <b>가정용 · 비의료기기 안내.</b> 밤숨체크 신호등은 질병을 진단·확정·치료하지 않으며 복약 중단을 권하지 않습니다. 비의료기기 스크리닝·판단 보조 가정용 소프트웨어이며, 모든 판단은 의사에게 있습니다. 응급 증상(피가래·누우면 숨참·심한 호흡곤란 등)이 있으면 즉시 진료를 받으세요. 이 페이지의 밤·수치는 <b>가상 예시 데이터</b>이며, 카메라 촬영 0 · 원본 오디오 저장 0 B(30초 링버퍼 즉시 파기)입니다.
+    </div>
+    <div class="foot-row">
+      <span>밤숨체크 신호등 · 다이어리랩스 (Diariolabs)</span>
+      <span>D-Health Link 2026 제안용 랜딩 초안 · 2026.12 · ver. 3</span>
+    </div>
+  </div>
+</footer>
+
+<!-- PDF PREVIEW MODAL -->
+<div class="modal-backdrop" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="의사용 1장 A4 PDF 미리보기">
+    <div class="modal-bar">
+      <div class="modal-title">의사용 1장 A4 PDF 미리보기 (가상 예시)</div>
+      <div class="modal-actions">
+        <button type="button" class="btn-primary" id="printBtn">인쇄 / PDF 저장</button>
+        <button type="button" class="btn-ghost" id="closeModal">닫기</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="report-sheet" id="reportSheet"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ============ 1. Pre-baked 3-night data (single source of truth) ============ */
+  var NIGHT_MIN = 480;              // 23:00 -> 07:00
+  var BASE_MIN_PER_SEC = 2;         // speed 1x = 2 sim-min / real sec -> 240s per night
+  var DAYS = {
+    d0: { key:'d0', label:'Day 0 · 복약 전', short:'Day 0 · 복약 전', date:'12.18',
+      coughs:[52,88,121,159,203,241,286,331,377,418],
+      snore:[[18,66],[238,292],[396,438]],
+      apneas:[{t:148,sec:14},{t:263,sec:18},{t:352,sec:12},{t:445,sec:11}],
+      reflux:7, signal:'amber' },
+    d1: { key:'d1', label:'Day 1', short:'Day 1', date:'12.19',
+      coughs:[64,118,197,275,338,402],
+      snore:[[24,58],[300,340]],
+      apneas:[{t:171,sec:12},{t:361,sec:11}],
+      reflux:5, signal:'amber' },
+    d3: { key:'d3', label:'Day 3', short:'Day 3', date:'12.21',
+      coughs:[142,330],
+      snore:[[30,52]],
+      apneas:[],
+      reflux:2, signal:'green' }
+  };
+  var DAY_ORDER = ['d0','d1','d3'];
+  var CHARS = ['minimal','office','elder','bear'];
+  var CHAR_LABEL = { minimal:'미니멀 실루엣', office:'직장인 본인', elder:'어르신 부모님', bear:'포근한 곰' };
+  var RF_LABELS = ['피가래(객혈)','누우면 숨참(기좌호흡)','발열·체중감소','2~3주 이상 지속','다리 부종'];
+
+  function daySummary(day){
+    var d = DAYS[day];
+    var snoreMin = d.snore.reduce(function(a,s){ return a + (s[1]-s[0]); }, 0);
+    var maxSec = d.apneas.reduce(function(a,x){ return Math.max(a, x.sec); }, 0);
+    return { coughs:d.coughs.length, snoreMin:snoreMin, apneas:d.apneas.length, maxSec:maxSec, reflux:d.reflux };
+  }
+
+  /* ============ 2. State ============ */
+  var state = {
+    day: 'd0',
+    char: 'minimal',
+    speed: 10,
+    playing: false,
+    simTime: 0,
+    rf: [false,false,false,false,false],
+    morningShown: false,
+    resultShown: false
+  };
+  try {
+    var savedChar = localStorage.getItem('bamsumcheck.character');
+    if (savedChar && CHARS.indexOf(savedChar) >= 0) state.char = savedChar;
+  } catch(e){}
+
+  /* ============ 3. DOM refs ============ */
+  var $ = function(id){ return document.getElementById(id); };
+  var scene = $('scene'), clockText = $('clockText'), dayTag = $('dayTag'), stateChip = $('stateChip');
+  var statCough = $('statCough'), statSnore = $('statSnore'), statApnea = $('statApnea'), statMax = $('statMax');
+  var tipKicker = $('tipKicker'), tipTitle = $('tipTitle'), tipText = $('tipText');
+  var wave = $('wave'), tlEvents = $('tlEvents'), tlFill = $('tlFill');
+  var playBtn = $('playBtn'), timeSlider = $('timeSlider'), morningBtn = $('morningBtn');
+  var morning = $('morning'), result = $('result'), resultTitle = $('resultTitle'), resultAction = $('resultAction'), resultReasons = $('resultReasons');
+  var modal = $('modal'), reportSheet = $('reportSheet');
+  var zeroBytes = $('zeroBytes');
+
+  /* ============ 4. Helpers ============ */
+  function fmtClock(t){
+    var m = Math.round(23*60 + t);
+    var hh = Math.floor(m/60) % 24, mm = m % 60;
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+  function overlap(a,b,s,e){ return Math.max(0, Math.min(b,e) - Math.max(a,s)); }
+
+  function stateAt(t){
+    var d = DAYS[state.day];
+    for (var i=0;i<d.apneas.length;i++){ if (Math.abs(t - d.apneas[i].t) <= 1.6) return 'apnea'; }
+    for (var j=0;j<d.snore.length;j++){ if (t >= d.snore[j][0] && t <= d.snore[j][1]) return 'snore'; }
+    for (var k=0;k<d.coughs.length;k++){ if (Math.abs(t - d.coughs[k]) <= 1.4) return 'cough'; }
+    return 'calm';
+  }
+  function countsUpTo(t){
+    var d = DAYS[state.day];
+    var coughs = 0, snore = 0, apneas = 0, maxSec = 0;
+    for (var i=0;i<d.coughs.length;i++){ if (d.coughs[i] <= t) coughs++; }
+    for (var j=0;j<d.snore.length;j++){ snore += overlap(d.snore[j][0], d.snore[j][1], 0, t); }
+    for (var k=0;k<d.apneas.length;k++){ if (d.apneas[k].t <= t){ apneas++; maxSec = Math.max(maxSec, d.apneas[k].sec); } }
+    return { coughs:coughs, snore:Math.round(snore), apneas:apneas, maxSec:maxSec };
+  }
+
+  var STATE_META = {
+    calm:  { chip:'고른 숨결', kick:'지금 구간', title:'고른 숨결', text:'조용한 구간이에요. 호흡이 고르게 이어지고 있습니다. 재생을 누르거나 타임라인의 표시를 눌러 보세요.' },
+    cough: { chip:'기침 구간', kick:'기침 구간 · 🟡', title:'기침이 잠깐 올라온 구간', text:'기침이 몰린 시간이에요. 새벽 2~4시에 몰리면 역류·후비루 신호일 수 있어요. 다음 진료 때 이 시간대를 그대로 보여 주세요 — 의사용 1장 PDF에 담깁니다.' },
+    snore: { chip:'코골이 구간', kick:'코골이 구간 · 🟠', title:'코고는 소리가 이어진 구간', text:'코골이 구간이에요. 옆으로 누우면 줄어드는 경우가 많아요. 잠들기 전 자세를 한번 바꿔 보세요. 이 구간도 1장 PDF에 시간으로 기록됩니다.' },
+    apnea: { chip:'숨 멈춤 의심 정적', kick:'숨 멈춤 의심 정적 · 🔴', title:'잠시 숨소리가 잠잠했던 구간', text:'10초 넘게 숨소리가 잠잠했던 구간이에요. 겁내지 마세요 — 이 구간은 의사용 1장 PDF에 자동으로 담겨, 진료 때 함께 확인할 수 있어요.' }
+  };
+
+  /* ============ 5. Timeline events (DOM markers) ============ */
+  function buildEvents(){
+    var d = DAYS[state.day];
+    var html = '';
+    d.snore.forEach(function(s, i){
+      html += '<button type="button" class="tl-ev snore" style="left:' + (s[0]/NIGHT_MIN*100).toFixed(2) + '%" data-t="' + s[0] + '" data-kind="snore" aria-label="코골이 구간 ' + fmtClock(s[0]) + '"></button>';
+    });
+    d.apneas.forEach(function(a, i){
+      html += '<button type="button" class="tl-ev apnea" style="left:' + (a.t/NIGHT_MIN*100).toFixed(2) + '%" data-t="' + a.t + '" data-kind="apnea" aria-label="숨 멈춤 의심 정적 ' + fmtClock(a.t) + ' ' + a.sec + '초"></button>';
+    });
+    d.coughs.forEach(function(c, i){
+      html += '<button type="button" class="tl-ev cough" style="left:' + (c/NIGHT_MIN*100).toFixed(2) + '%" data-t="' + c + '" data-kind="cough" aria-label="기침 ' + fmtClock(c) + '"></button>';
+    });
+    tlEvents.innerHTML = html;
+  }
+
+  /* ============ 6. Wave canvas ============ */
+  var ctx = wave.getContext('2d');
+  var waveW = 600, waveH = 120;
+  function resizeWave(){
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var rect = wave.getBoundingClientRect();
+    var w = Math.max(300, Math.round(rect.width || 600));
+    if (wave.width !== Math.round(w*dpr) || wave.height !== Math.round(120*dpr)) {
+      wave.width = Math.round(w*dpr); wave.height = Math.round(120*dpr);
+    }
+    waveW = w; waveH = 120;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function envAt(day, minute){
+    var base = 0.22 + 0.06 * Math.sin(minute * 0.9);
+    var v = base, kind = 'calm';
+    for (var i=0;i<day.snore.length;i++){ if (minute >= day.snore[i][0] && minute <= day.snore[i][1]) { v = 0.62 + 0.12*Math.sin(minute*1.7); kind='snore'; } }
+    for (var j=0;j<day.coughs.length;j++){ var d = Math.abs(minute - day.coughs[j]); if (d < 2.6) { v = Math.max(v, 1.0 - d/4.2); kind='cough'; } }
+    for (var k=0;k<day.apneas.length;k++){ var da = Math.abs(minute - day.apneas[k].t); if (da <= 1.6) { v = 0.02; kind='apnea'; } }
+    return { v:v, kind:kind };
+  }
+  function drawWave(){
+    var d = DAYS[state.day];
+    var w = waveW, h = waveH, mid = h/2;
+    ctx.clearRect(0,0,w,h);
+    // faint grid
+    ctx.strokeStyle = 'rgba(148,163,184,.12)'; ctx.lineWidth = 1;
+    for (var g=0; g<=4; g++){ var gx = Math.round(w*g/4)+.5; ctx.beginPath(); ctx.moveTo(gx,0); ctx.lineTo(gx,h); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(0,mid+.5); ctx.lineTo(w,mid+.5); ctx.stroke();
+    var bars = Math.max(120, Math.floor(w/3));
+    for (var i=0;i<bars;i++){
+      var minute = i / bars * NIGHT_MIN;
+      var e = envAt(d, minute);
+      var played = minute <= state.simTime;
+      var ph = Math.sin(i * 0.55 + minute * 0.21);
+      var amp = Math.max(1, e.v * ph * (h*0.42));
+      var x = i / bars * w;
+      if (e.kind === 'apnea'){ ctx.strokeStyle = played ? 'rgba(248,113,113,.95)' : 'rgba(248,113,113,.42)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, mid); ctx.lineTo(x, mid + .5); ctx.stroke(); continue; }
+      var col = e.kind === 'cough' ? (played ? 'rgba(252,211,77,1)' : 'rgba(252,211,77,.4)')
+              : e.kind === 'snore' ? (played ? 'rgba(245,158,11,.9)' : 'rgba(245,158,11,.35)')
+              : (played ? 'rgba(45,212,191,.85)' : 'rgba(148,163,184,.32)');
+      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x, mid - amp); ctx.lineTo(x, mid + amp); ctx.stroke();
+    }
+    // cursor
+    var cx = state.simTime / NIGHT_MIN * w;
+    ctx.strokeStyle = '#F8FAFC'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke();
+    ctx.fillStyle = '#F8FAFC'; ctx.beginPath(); ctx.arc(cx, 6, 3.2, 0, Math.PI*2); ctx.fill();
+  }
+
+  /* ============ 7. Render ============ */
+  var lastKey = '';
+  function syncUI(force){
+    var d = DAYS[state.day];
+    var c = countsUpTo(state.simTime);
+    clockText.textContent = fmtClock(state.simTime);
+    dayTag.textContent = d.short;
+    var st = stateAt(state.simTime);
+    scene.setAttribute('data-state', st);
+    scene.setAttribute('data-char', state.char);
+    stateChip.textContent = STATE_META[st].chip;
+    stateChip.setAttribute('data-state', st);
+    statCough.textContent = c.coughs;
+    statSnore.textContent = c.snore;
+    statApnea.textContent = c.apneas;
+    statMax.textContent = c.maxSec ? c.maxSec + '초' : '–';
+    zeroBytes.textContent = '0 B';
+    timeSlider.value = Math.round(state.simTime);
+    tlFill.style.width = (state.simTime / NIGHT_MIN * 100).toFixed(2) + '%';
+    drawWave();
+  }
+  function showTip(kind, kickerPrefix){
+    var m = STATE_META[kind];
+    tipKicker.textContent = kickerPrefix || m.kick;
+    tipTitle.textContent = m.title;
+    tipText.textContent = m.text;
+  }
+
+  /* ============ 8. Animation loop ============ */
+  var rafId = null, lastTs = 0;
+  var clockPhase = 0;
+  function tick(ts){
+    if (state.playing){
+      if (!lastTs) lastTs = ts;
+      var dt = Math.min(0.08, (ts - lastTs) / 1000);
+      lastTs = ts;
+      var minPerSec = BASE_MIN_PER_SEC * (state.speed / 1) * 5; // 1x=2/s, 10x=20/s, 60x=120/s
+      state.simTime = Math.min(NIGHT_MIN, state.simTime + dt * minPerSec);
+      if (state.simTime >= NIGHT_MIN){
+        state.playing = false;
+        lastTs = 0;
+        updatePlayBtn();
+        openMorning(false);
+      }
+      syncUI();
+    } else { lastTs = 0; }
+    // breathing motion on current character
+    clockPhase += 0.05;
+    var st = scene.getAttribute('data-state');
+    var amp = st === 'apnea' ? 0.2 : (st === 'snore' ? 3.2 : 2.2);
+    var ty = Math.sin(clockPhase) * amp;
+    var br = scene.querySelectorAll('.breathe');
+    for (var i=0;i<br.length;i++){ br[i].setAttribute('transform', 'translate(0,' + ty.toFixed(2) + ')'); }
+    rafId = requestAnimationFrame(tick);
+  }
+
+  /* ============ 9. Controls ============ */
+  function updatePlayBtn(){
+    playBtn.textContent = state.playing ? '⏸ 일시정지' : '▶ 재생';
+    playBtn.setAttribute('aria-label', state.playing ? '일시정지' : '재생');
+  }
+  function setPlaying(on){
+    if (on && state.simTime >= NIGHT_MIN) state.simTime = 0;
+    state.playing = on;
+    if (on) { hideMorning(); }
+    updatePlayBtn();
+  }
+  playBtn.addEventListener('click', function(){ setPlaying(!state.playing); });
+
+  document.querySelectorAll('.speed button').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      state.speed = Number(btn.getAttribute('data-speed'));
+      document.querySelectorAll('.speed button').forEach(function(b){ b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+    });
+  });
+
+  timeSlider.addEventListener('input', function(){
+    state.playing = false; lastTs = 0; updatePlayBtn();
+    state.simTime = Number(timeSlider.value);
+    syncUI();
+    var st = stateAt(state.simTime);
+    if (st !== 'calm') showTip(st, '지금 구간 · ' + fmtClock(state.simTime));
+    if (state.simTime >= NIGHT_MIN) openMorning(false); else hideMorning();
+  });
+
+  tlEvents.addEventListener('click', function(e){
+    var btn = e.target.closest('.tl-ev');
+    if (!btn) return;
+    var t = Number(btn.getAttribute('data-t'));
+    var kind = btn.getAttribute('data-kind');
+    state.playing = false; lastTs = 0; updatePlayBtn();
+    state.simTime = t;
+    syncUI();
+    showTip(kind, '탭한 구간 · ' + fmtClock(t));
+    if (state.simTime >= NIGHT_MIN) openMorning(false);
+  });
+
+  // characters
+  document.querySelectorAll('.char-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      state.char = btn.getAttribute('data-char');
+      document.querySelectorAll('.char-btn').forEach(function(b){ b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+      scene.setAttribute('data-char', state.char);
+      try { localStorage.setItem('bamsumcheck.character', state.char); } catch(e){}
+    });
+  });
+
+  // days
+  document.querySelectorAll('.day-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      state.day = btn.getAttribute('data-day');
+      document.querySelectorAll('.day-btn').forEach(function(b){ b.classList.toggle('active', b === btn); b.setAttribute('aria-selected', b === btn ? 'true' : 'false'); });
+      state.playing = false; lastTs = 0; updatePlayBtn();
+      state.simTime = 0;
+      state.resultShown = false;
+      hideMorning();
+      buildEvents();
+      syncUI();
+      showTip('calm', '지금 구간 · ' + DAYS[state.day].label);
+      // auto-scroll morning out of view is natural; keep tip
+    });
+  });
+
+  // morning panel
+  function openMorning(scroll){
+    if (!state.morningShown){
+      state.morningShown = true;
+      morning.hidden = false;
+      state.playing = false; lastTs = 0; updatePlayBtn();
+      state.simTime = NIGHT_MIN; syncUI();
+      if (scroll) morning.scrollIntoView({behavior:'smooth', block:'center'});
+    }
+  }
+  function hideMorning(){
+    state.morningShown = false;
+    morning.hidden = true;
+    result.hidden = true;
+    state.resultShown = false;
+  }
+  morningBtn.addEventListener('click', function(){ openMorning(true); });
+  $('resetBtn').addEventListener('click', function(){
+    state.simTime = 0; state.playing = false; lastTs = 0; state.rf = [false,false,false,false,false];
+    document.querySelectorAll('#rfGrid input').forEach(function(cb){ cb.checked = false; cb.closest('.rf-item').classList.remove('checked'); });
+    hideMorning(); syncUI(); showTip('calm', '지금 구간 · ' + DAYS[state.day].label);
+  });
+
+  $('rfGrid').addEventListener('change', function(e){
+    var cb = e.target;
+    if (cb && cb.type === 'checkbox'){
+      var i = Number(cb.getAttribute('data-rf'));
+      state.rf[i] = cb.checked;
+      cb.closest('.rf-item').classList.toggle('checked', cb.checked);
+    }
+  });
+
+  function evaluateSignal(){
+    var hits = [];
+    for (var i=0;i<5;i++){ if (state.rf[i]) hits.push(RF_LABELS[i]); }
+    var s = daySummary(state.day);
+    var d0 = daySummary('d0');
+    if (hits.length > 0){
+      return { level:'red', title:'병원 진료 권장', action:'즉시 호흡기·심장내과 진료 권장 (Red Flag 우선)',
+        reasons:[
+          '아침 1탭 Red Flag 해당 — ' + hits.join(', '),
+          'Red Flag는 다른 어떤 신호보다 우선: GERD·펙수클루 비교를 건너뛰고 즉시 진료 권장',
+          '기록의 ‘약효 비교’로 비추지 않으며, 담당 의사가 원인을 판단합니다'
+        ], hits:hits };
+    }
+    if (state.day === 'd3' && s.apneas === 0 && s.coughs <= 3){
+      return { level:'green', title:'지켜보기', action:'현재 습관·약 유지 — 좋아지는 방향이에요',
+        reasons:[
+          '야간 기침 ' + d0.coughs + '회 → ' + s.coughs + '회로 줄었어요',
+          '숨 멈춤 의심 정적 ' + d0.apneas + '회 → ' + s.apneas + '회 · 아침 역류 자각 ' + d0.reflux + ' → ' + s.reflux + '/10',
+          '3일 연속 악화 없이 안정 — 같은 방식으로 관찰을 이어갑니다'
+        ], hits:[] };
+    }
+    if (state.day === 'd0'){
+      return { level:'amber', title:'약·습관 재점검', action:'복약 전 베이스라인 — 3일 기록을 시작해 보세요',
+        reasons:[
+          '아직 복약 전(Day 0) 밤이에요 — 베이스라인으로 저장됩니다',
+          '야간 기침 ' + s.coughs + '회 · 숨 멈춤 의심 정적 ' + s.apneas + '회 · 아침 역류 자각 ' + s.reflux + '/10',
+          'Day 1 → Day 3과 비교하면, 의사에게 보여 줄 1장 PDF가 완성됩니다'
+        ], hits:[] };
+    }
+    return { level:'amber', title:'약·습관 재점검', action:'담당 의사 상담 — 약 변경·추가 검사 논의',
+      reasons:[
+        'Day 1 — 아직 3일 기록이 끝나지 않았어요',
+        '야간 기침 ' + d0.coughs + '→' + s.coughs + '회 · 정적 ' + d0.apneas + '→' + s.apneas + '회 · 역류 ' + d0.reflux + '→' + s.reflux + '/10',
+        '새벽 기침이 줄지 않으면 담당 의사와 약 변경을 상의해 보세요 — 1장 PDF 지참'
+      ], hits:[] };
+  }
+
+  $('checkBtn').addEventListener('click', function(){
+    var r = evaluateSignal();
+    result.hidden = false;
+    result.className = 'result ' + r.level;
+    resultTitle.textContent = r.title;
+    resultAction.textContent = r.action;
+    resultReasons.innerHTML = r.reasons.map(function(x){ return '<li>' + x + '</li>'; }).join('');
+    state.resultShown = true;
+    state.lastResult = r;
+  });
+
+  /* ============ 10. Report sheet (A4, virtual example) ============ */
+  function buildReport(res){
+    var cur = daySummary(state.day);
+    var sums = DAY_ORDER.map(function(k){ return daySummary(k); });
+    var rfCells = RF_LABELS.map(function(l, i){
+      var hit = state.rf[i];
+      return '<td><span class="q">' + l + '</span><span class="a ' + (hit ? 'yes' : 'no') + '">' + (hit ? '✕ 있음' : '✓ 없음') + '</span></td>';
+    }).join('');
+    function trend(a,b,lowerBetter){
+      if (a === b) return '<span class="same">→ 유지</span>';
+      return (b < a) === lowerBetter ? '<span class="down">↘ 감소</span>' : '<span class="down">↗ 증가</span>';
+    }
+    var hdr = DAY_ORDER.map(function(k){ return '<th>' + DAYS[k].short + '<br>' + DAYS[k].date + '</th>'; }).join('');
+    var tCough = DAY_ORDER.map(function(k){ return '<td>' + DAYS[k].coughs.length + '회</td>'; }).join('');
+    var tSnore = DAY_ORDER.map(function(k){ return '<td>' + daySummary(k).snoreMin + '분</td>'; }).join('');
+    var tApnea = DAY_ORDER.map(function(k){ return '<td>' + daySummary(k).apneas + '회</td>'; }).join('');
+    var tReflux = DAY_ORDER.map(function(k){ return '<td>' + DAYS[k].reflux + ' / 10</td>'; }).join('');
+    var sigText = (res.level==='green' ? '지켜보기' : (res.level==='red' ? '병원 진료 권장' : '약·습관 재점검'));
+    var desc = '선택한 밤: ' + DAYS[state.day].label + ' · 야간 기침 ' + cur.coughs + '회, 코골이 ' + cur.snoreMin + '분, 숨 멈춤 의심 정적 ' + cur.apneas + '회, 최장 ' + (cur.maxSec||0) + '초, 아침 역류 자각 ' + cur.reflux + '/10. ' + res.action;
+    var reasonRows = res.reasons.slice(0,3).map(function(t,i){ return '<div class="row"><span class="n">' + (i+1) + '</span><span class="rt">' + t + '</span></div>'; }).join('');
+    reportSheet.innerHTML =
+      '<div class="rs-top">' +
+        '<div class="rs-brand">밤숨체크 신호등<span>의사용 1장 요약 리포트 · 가상 예시</span></div>' +
+        '<div class="rs-badge">비진단 참고자료 · 진료 전 요약 (Action Trigger)</div>' +
+      '</div>' +
+      '<div class="rs-patient">' +
+        '<div><div class="nm">가상 사례 <small>(비식별 · 예시)</small></div>' +
+        '<div class="meta">관찰 기간 <b>' + DAYS.d0.date + ' ~ ' + DAYS.d3.date + ' (3박)</b> · 수집: 야간 온디바이스 음향 + 아침 1탭 체크 · 캐릭터: ' + CHAR_LABEL[state.char] + '</div></div>' +
+        '<div class="rs-side"><span class="rs-pill teal">펙수클루 초기 복약 3일 베이스라인 · 예시</span><span class="rs-pill slate">가상 예시 데이터</span></div>' +
+      '</div>' +
+      '<div class="rs-signal ' + res.level + '">' +
+        '<div class="rs-orb"></div>' +
+        '<div style="flex:1"><div class="k">종합 신호 · 3-LEVEL SIGNAL</div>' +
+        '<div class="t">' + res.title + '</div>' +
+        '<div class="d">' + desc + '</div></div>' +
+        '<div style="text-align:right;flex:none"><div class="k">다음 외래</div><div style="font-size:8.3pt;font-weight:800;color:#0F172A;margin-top:.5mm">의사용 1장 PDF 지참</div></div>' +
+      '</div>' +
+      '<div class="rs-h2">아침 1탭 Red Flag 5문항 <span class="hint">' + (res.hits.length ? '해당 ' + res.hits.length + '항목 있음' : '전항목 ‘없음’') + '</span></div>' +
+      '<div class="rs-rf">' +
+        '<table class="rs-rf-table"><tr>' + rfCells + '</tr></table>' +
+        (res.hits.length
+          ? '<div class="rs-rule">규칙: Red Flag 항목 ‘있음’ → 즉시 진료 권장(빨간 신호) 전환 — GERD·펙수클루 비교 생략, 「즉시 호흡기·심장내과 진료 권장」.</div>'
+          : '<div class="rs-rule ok">규칙: 5문항 모두 ‘없음’ — 다음 단계(3단계 신호등)로 진행. 하나라도 ‘예’ 선택 시 즉시 진료 권장(빨간 신호) 전환.</div>') +
+      '</div>' +
+      '<div class="rs-h2">3박 야간 지표 <span class="hint">가상 예시 데이터 · 단위·수치는 샘플</span></div>' +
+      '<table class="rs-table">' +
+        '<tr><th>지표</th>' + hdr + '<th>3박 추세</th></tr>' +
+        '<tr><td>야간 기침 횟수</td>' + tCough + '<td>' + trend(sums[0].coughs, sums[2].coughs, true) + '</td></tr>' +
+        '<tr><td>코골이 시간</td>' + tSnore + '<td>' + trend(sums[0].snoreMin, sums[2].snoreMin, true) + '</td></tr>' +
+        '<tr><td>숨 멈춤 의심 정적 (10초+)</td>' + tApnea + '<td>' + trend(sums[0].apneas, sums[2].apneas, true) + '</td></tr>' +
+        '<tr><td>아침 역류 자각 점수 (0~10)</td>' + tReflux + '<td>' + trend(sums[0].reflux, sums[2].reflux, true) + '</td></tr>' +
+      '</table>' +
+      '<div class="rs-h2">판단 근거 <span class="hint">규칙 기반 템플릿 생성 · 진단 아님</span></div>' +
+      '<div class="rs-rationale">' + reasonRows + '</div>' +
+      '<div class="rs-foot">' +
+        '<div class="note"><b>비진단 참고자료.</b> 진단·확정·복약 중단이 아닌 스크리닝·판단 보조이며, 판단은 의사에게 있습니다. · <b>원음 미저장:</b> 원본 오디오 0바이트 저장(30초 링버퍼 즉시 파기, 숫자 요약 JSON만 생성) · 카메라 0.<br>' +
+        '<b>알고리즘:</b> 경량 Audio CNN ≤5MB · 결정론적 규칙 기반 템플릿(언어모델 0MB · 완전 오프라인) · ※ 가상 예시 데이터입니다.</div>' +
+        '<div class="right"><div class="pg">1 / 1</div><div style="font-weight:800;color:#B45309">밤숨체크 신호등 · 다이어리랩스</div></div>' +
+      '</div>';
+  }
+
+  $('pdfBtn').addEventListener('click', function(){
+    var res = state.lastResult || evaluateSignal();
+    buildReport(res);
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+  });
+  $('closeModal').addEventListener('click', function(){ modal.hidden = true; document.body.style.overflow = ''; });
+  modal.addEventListener('click', function(e){ if (e.target === modal){ modal.hidden = true; document.body.style.overflow = ''; } });
+  $('printBtn').addEventListener('click', function(){ window.print(); });
+  window.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !modal.hidden){ modal.hidden = true; document.body.style.overflow = ''; } });
+
+  /* ============ 11. Hero mini bars ============ */
+  (function heroBars(){
+    var el = $('heroBars'); if (!el) return;
+    var d = DAYS.d1, html = '', n = 46;
+    for (var i=0;i<n;i++){
+      var minute = i / n * NIGHT_MIN;
+      var e = envAt(d, minute);
+      var h = Math.round(12 + e.v * 44);
+      var cls = e.kind === 'cough' ? 'y' : e.kind === 'snore' ? 'y' : e.kind === 'apnea' ? 'r' : '';
+      html += '<i class="' + cls + '" style="height:' + h + '%' + (e.kind==='snore' ? ';background:linear-gradient(180deg,#FCD34D,#B45309)' : '') + '"></i>';
+    }
+    el.innerHTML = html;
+  })();
+
+  /* ============ 12. Init ============ */
+  function init(){
+    // char button state
+    document.querySelectorAll('.char-btn').forEach(function(b){ var on = b.getAttribute('data-char') === state.char; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    document.querySelectorAll('.day-btn').forEach(function(b){ var on = b.getAttribute('data-day') === state.day; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    buildEvents();
+    resizeWave();
+    syncUI(true);
+    showTip('calm', '지금 구간 · ' + DAYS[state.day].label);
+    updatePlayBtn();
+    rafId = requestAnimationFrame(tick);
+  }
+  window.addEventListener('resize', function(){ resizeWave(); drawWave(); });
+  init();
+})();
+</script>
+</body>
+</html>
