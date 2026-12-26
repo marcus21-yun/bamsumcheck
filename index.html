@@ -515,6 +515,22 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
   .report-sheet{width:210mm !important;min-height:296.8mm !important;height:296.8mm !important;margin:0 !important;box-shadow:none !important;zoom:1 !important;overflow:hidden}
 }
 
+.age-compare{grid-column:1/-1}
+.ac-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 10px;font-weight:800;color:#E2E8F0;font-size:14px}
+.ac-lights{display:inline-flex;gap:5px;padding:4px 7px;border-radius:999px;background:rgba(15,23,42,.6);border:1px solid rgba(148,163,184,.25)}
+.ac-lights i{width:9px;height:9px;border-radius:50%;background:#334155;display:block}
+.ac-rows{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ac-row{border:1px solid rgba(148,163,184,.22);border-radius:14px;padding:10px 10px 9px;background:rgba(15,23,42,.45);min-width:0}
+.ac-row .k{font-size:12px;color:#B6C6DC;font-weight:700}
+.ac-row .v{font-size:18px;font-weight:900;color:#F8FAFC;margin-top:2px}
+.ac-row .g{font-size:11.5px;color:#94A3B8;margin-top:2px;line-height:1.4}
+.ac-row .sig{display:inline-flex;align-items:center;gap:6px;margin-top:7px;font-size:12px;font-weight:800;border-radius:999px;padding:3px 9px;max-width:100%;white-space:nowrap}
+.ac-row .sig i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.ac-row[data-sig="green"] .sig{background:rgba(52,211,153,.14);color:#A7F3D0}.ac-row[data-sig="green"] .sig i{background:#34D399}
+.ac-row[data-sig="amber"] .sig{background:rgba(251,191,36,.14);color:#FDE68A}.ac-row[data-sig="amber"] .sig i{background:#FBBF24}
+.ac-row[data-sig="red"] .sig{background:rgba(251,113,133,.14);color:#FECDD3}.ac-row[data-sig="red"] .sig i{background:#FB7185}
+.ac-src{margin-top:10px;font-size:11.5px;line-height:1.55;color:#94A3B8}
+@media (max-width:700px){.ac-rows{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* 3D glass bedroom */
 #gl3d{position:absolute;inset:0;width:100%;height:100%;z-index:1;display:none}
 .stage-card.has-3d #gl3d{display:block}
@@ -988,7 +1004,9 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
             </div>
             <input type="range" id="timeSlider" min="0" max="480" value="0" step="1" aria-label="밤 시간 슬라이더 — 23시부터 07시까지">
             <button type="button" class="ghost-btn" id="morningBtn">아침 결과 보기 →</button>
+            <button type="button" class="ghost-btn" id="simSoundBtn" aria-pressed="false">모의 소리 켜기</button>
           </div>
+          <div class="speed-hint" id="simSoundHint">모의 소리는 기본으로 꺼져 있습니다. 켜면 재생 중인 구간에 맞춰 고른 숨결은 작은 숨소리, 코골이는 낮은 소리, 기침은 짧은 소리로 들리고, 숨 멈춤 의심 구간에서는 소리가 끊깁니다. 진단용 녹음이 아닙니다.</div>
           <div class="speed-hint">30초·60초 = 하룻밤을 약 30초·약 60초 만에 빠르게 봅니다 · 10× = 약 24초 · 60× = 약 4초 · 1× = 4분. 슬라이더를 끌거나 파형을 눌러도 시간이 바로 움직입니다.</div>
           <p class="review-note" id="reviewNote">빠르게 돌려보면 기침·코골이·숨 멈춤 의심 구간이 하룻밤 동안 어떻게 반복되는지 차분히 볼 수 있습니다. 반복되는 구간이 보이면 기록과 함께 전문가와 상의해 볼 수 있습니다. 진단이 아니며, 가정용 비의료기기 참고 화면입니다.</p>
         </div>
@@ -1036,6 +1054,13 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
               <div class="band-caveat">개인차가 큰 화면용 참고 예시 범위이며, 의학적 기준·진단이 아닙니다.</div>
             </div>
             <div class="roommate-tip" id="roommateTip" hidden><b>동거인 있음 · 참고 배지</b> — 휴대폰을 내 머리맡(베개 옆 30~50cm)에 두고, 가능하면 동거인 침대와는 거리를 두세요. 동거인의 코골이·기침이 함께 섞일 수 있어 수치는 ‘참고용’으로만 봐 주세요.</div>
+          </div>
+
+          <div class="tool-card age-compare" id="ageCompare">
+            <div class="tool-k">연령대별 참고 범위와 나의 밤 비교</div>
+            <div class="ac-head"><span id="acWho">40~50 · Day 0 · 복약 전</span><span class="ac-lights" aria-hidden="true"><i data-l="green"></i><i data-l="amber"></i><i data-l="red"></i></span></div>
+            <div class="ac-rows" id="acRows"></div>
+            <div class="ac-src">비교 기준: 이 페이지의 ‘참고 가이드 밴드’(연령대별 화면용 참고 예시 범위) · 밤 기록: 선택한 Day의 가상 예시 데이터(하룻밤 전체). 밤 구간 23:00→07:00(8시간, 측정한 수면 시간이 아님)을 미국수면재단(NSF)의 일반 권장 “대부분 성인 하룻밤 7~9시간”과 나란히 적은 참고입니다. 진단·확정·복약 중단 판단이 아니며, 판단은 의사에게 있습니다.</div>
           </div>
 
           <div class="tool-card" id="audioCard">
@@ -1765,6 +1790,7 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
     var st = stateAt(state.simTime);
     st = holdFastState(st);
     scene.setAttribute('data-state', st);
+    if (window.BamsumSimSound) window.BamsumSimSound.update(st, state.playing);
     scene.setAttribute('data-char', state.char);
     stateChip.textContent = STATE_META[st].chip;
     stateChip.setAttribute('data-state', st);
@@ -1860,6 +1886,7 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
     state.playing = on;
     if (on){ hideMorning(); lastTipState = ''; }
     updatePlayBtn();
+    if (window.BamsumSimSound) window.BamsumSimSound.update(scene.getAttribute('data-state') || 'calm', state.playing);
   }
   playBtn.addEventListener('click', function(){ setPlaying(!state.playing); });
 
@@ -1921,7 +1948,7 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
       syncUI();
       lastTipState = '';
       showTip('calm', '지금 구간 · ' + DAYS[state.day].label);
-      renderTrend();
+      renderTrend(); renderAgeCompare();
     });
   });
 
@@ -2084,6 +2111,27 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
+  function renderAgeCompare(){
+    var rowsEl = document.getElementById('acRows'); if (!rowsEl) return;
+    var band = AGE_BANDS[state.age];
+    var cur = daySummary(state.day);
+    document.getElementById('acWho').textContent = band.label + ' · ' + DAYS[state.day].short;
+    function lvl(value, limit){ return value <= limit ? 'green' : 'amber'; }
+    var apneaLimit = band.apnea.indexOf('1') >= 0 ? 1 : 0;
+    var items = [
+      { k:'야간 기침', v:cur.coughs + '회', g:'참고 범위 ≤ ' + band.cough + '회', s:lvl(cur.coughs, band.cough) },
+      { k:'코골이', v:cur.snoreMin + '분', g:'참고 범위 ≤ ' + band.snore + '분', s:lvl(cur.snoreMin, band.snore) },
+      { k:'숨 멈춤 의심 정적', v:cur.apneas + '회', g:'참고 범위 ' + band.apnea + (cur.maxSec ? ' · 가장 긴 정적 ' + cur.maxSec + '초' : ''), s:lvl(cur.apneas, apneaLimit) },
+      { k:'밤 구간 길이', v:'8시간', g:'23:00→07:00 기록 구간 · 측정한 수면 시간은 아님 · 일반 권장 7~9시간', s:'green' }
+    ];
+    var label = { green:'참고 범위 안', amber:'참고보다 많음', red:'참고 범위보다 많음' };
+    rowsEl.innerHTML = items.map(function(it){
+      var txt = it.k === '밤 구간 길이' ? '권장 범위 안' : label[it.s];
+      return '<div class="ac-row" data-sig="' + it.s + '"><div class="k">' + it.k + '</div><div class="v">' + it.v + '</div><div class="g">' + it.g + '</div><div class="sig"><i></i>' + txt + '</div></div>';
+    }).join('');
+    var worst = items.some(function(it){ return it.s === 'red'; }) ? 'red' : items.some(function(it){ return it.s === 'amber'; }) ? 'amber' : 'green';
+    document.querySelectorAll('#ageCompare .ac-lights i').forEach(function(el){ el.style.opacity = el.getAttribute('data-l') === worst ? '1' : '.25'; el.style.background = el.getAttribute('data-l') === 'green' ? '#34D399' : el.getAttribute('data-l') === 'amber' ? '#FBBF24' : '#FB7185'; });
+  }
   function renderTrend(){
     var band = AGE_BANDS[state.age];
     bandTitle.textContent = band.label;
@@ -2108,7 +2156,7 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
     state.age = b.getAttribute('data-age');
     paintSeg(ageSeg, 'data-age', state.age);
     try { localStorage.setItem('bamsumcheck.age', state.age); } catch(err){}
-    renderTrend();
+    renderTrend(); renderAgeCompare();
     refreshResultIfShown();
   });
   function applyRoomUI(){
@@ -2549,7 +2597,7 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
     lnPassed.setAttribute('d', lineD);
     buildLineTicks();
     buildEvents();
-    renderTrend();
+    renderTrend(); renderAgeCompare();
     // canvases
     resizeWave();
     resizeLiveWave();
@@ -2582,6 +2630,128 @@ footer{background:#070D19;color:#94A3B8;padding:30px 0 34px;font-size:12px;line-
   wide.addEventListener('click', function(){ setView(false); });
   close.addEventListener('click', function(){ setView(true); });
 })();
+</script>
+<script>
+  /* ============ simulated night sound, off by default ============ */
+  (function(){
+    var btn = document.getElementById('simSoundBtn');
+    if (!btn) return;
+    var ctx = null, master = null, breath = null, breathGain = null, snore = null, snoreGain = null, lfo = null, lfoGain = null;
+    var enabled = false, lastCough = 0, current = 'calm', playing = false;
+
+    function ensure(){
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      if (ctx) return true;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0.0001;
+      master.connect(ctx.destination);
+
+      var len = ctx.sampleRate * 2;
+      var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      var data = buf.getChannelData(0);
+      for (var i=0;i<len;i++) data[i] = Math.random()*2-1;
+
+      breath = ctx.createBufferSource();
+      breath.buffer = buf; breath.loop = true;
+      var bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = 480; bp.Q.value = 0.7;
+      breathGain = ctx.createGain(); breathGain.gain.value = 0.0001;
+      breath.connect(bp); bp.connect(breathGain); breathGain.connect(master);
+      breath.start();
+
+      snore = ctx.createOscillator();
+      snore.type = 'sawtooth';
+      snore.frequency.value = 92;
+      var lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 280;
+      snoreGain = ctx.createGain(); snoreGain.gain.value = 0.0001;
+      lfo = ctx.createOscillator(); lfo.frequency.value = 0.55;
+      lfoGain = ctx.createGain(); lfoGain.gain.value = 0.012;
+      lfo.connect(lfoGain); lfoGain.connect(snoreGain.gain);
+      snore.connect(lp); lp.connect(snoreGain); snoreGain.connect(master);
+      snore.start(); lfo.start();
+      return true;
+    }
+
+    function ramp(param, value, t){
+      if (!ctx) return;
+      var now = ctx.currentTime;
+      param.cancelScheduledValues(now);
+      param.setTargetAtTime(value, now, t || 0.08);
+    }
+
+    function coughBurst(){
+      if (!ctx || !enabled || !playing) return;
+      var now = ctx.currentTime;
+      if (now - lastCough < 0.42) return;
+      lastCough = now;
+      var len = Math.floor(ctx.sampleRate * 0.16);
+      var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      var data = buf.getChannelData(0);
+      for (var i=0;i<len;i++){
+        var env = Math.sin(Math.PI * i / len);
+        data[i] = (Math.random()*2-1) * env;
+      }
+      var src = ctx.createBufferSource(); src.buffer = buf;
+      var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.8;
+      var g = ctx.createGain(); g.gain.value = 0.07;
+      src.connect(bp); bp.connect(g); g.connect(master);
+      src.start();
+    }
+
+    function apply(){
+      if (!ctx) return;
+      if (!enabled || !playing){
+        ramp(master.gain, 0.0001, 0.05);
+        ramp(breathGain.gain, 0.0001, 0.05);
+        ramp(snoreGain.gain, 0.0001, 0.05);
+        return;
+      }
+      ramp(master.gain, 0.9, 0.04);
+      if (current === 'snore'){
+        ramp(breathGain.gain, 0.012, 0.08);
+        ramp(snoreGain.gain, 0.028, 0.08);
+      } else if (current === 'cough'){
+        ramp(breathGain.gain, 0.008, 0.05);
+        ramp(snoreGain.gain, 0.0001, 0.04);
+        coughBurst();
+      } else if (current === 'apnea'){
+        ramp(breathGain.gain, 0.0001, 0.04);
+        ramp(snoreGain.gain, 0.0001, 0.04);
+      } else {
+        ramp(breathGain.gain, 0.018, 0.1);
+        ramp(snoreGain.gain, 0.0001, 0.06);
+      }
+    }
+
+    window.BamsumSimSound = {
+      update: function(st, isPlaying){
+        current = st || 'calm';
+        playing = !!isPlaying;
+        if (enabled) apply();
+      }
+    };
+
+    btn.addEventListener('click', function(){
+      if (!enabled){
+        if (!ensure()){
+          btn.textContent = '이 브라우저에서는 소리를 만들 수 없어요';
+          return;
+        }
+        if (ctx.state === 'suspended') ctx.resume();
+        enabled = true;
+        btn.setAttribute('aria-pressed', 'true');
+        btn.textContent = '모의 소리 끄기';
+      } else {
+        enabled = false;
+        btn.setAttribute('aria-pressed', 'false');
+        btn.textContent = '모의 소리 켜기';
+      }
+      apply();
+    });
+  })();
 </script>
 </body>
 </html>
