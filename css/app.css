@@ -671,6 +671,127 @@ body.lp-lock{overflow:hidden}
 .lp-status{margin:6px 0 0;min-height:1.5em;font-size:13px;font-weight:700;color:#FDE68A;line-height:1.5;max-width:340px}
 .lp-later{appearance:none;background:none;border:none;cursor:pointer;padding:12px 12px;margin-top:8px;color:var(--muted);font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 
+/* ================= 왼쪽 세로 배터리 게이지 ================= */
+.batt-gauge{
+  position:fixed;left:8px;top:calc(64px + env(safe-area-inset-top, 0px));z-index:95;
+  display:flex;flex-direction:column;align-items:center;gap:6px;width:60px;
+  pointer-events:none;opacity:0;transition:opacity .3s ease,filter .8s ease;
+}
+body.home-top .batt-gauge{opacity:.6}
+body.bedside-on .batt-gauge{opacity:1}
+.batt-track{
+  position:relative;width:12px;height:128px;border-radius:7px;
+  background:rgba(148,183,224,.10);border:1px solid rgba(148,183,224,.34);overflow:hidden;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.5);
+}
+.batt-fill{
+  position:absolute;left:0;right:0;bottom:0;height:0;
+  background:linear-gradient(0deg,#14B8A6 0%,#5EEAD4 100%);
+  border-radius:0 0 5px 5px;transition:height .6s ease,background .4s ease;
+}
+.batt-gauge.is-low .batt-fill{background:linear-gradient(0deg,#B45309,#FB923C)}
+.batt-gauge.is-charging .batt-fill{background:linear-gradient(0deg,#0E7490,#38BDF8)}
+.batt-gauge.is-unknown .batt-track{
+  border-style:dashed;border-color:rgba(148,183,224,.42);
+  background:repeating-linear-gradient(180deg,rgba(148,183,224,.12) 0 4px,transparent 4px 8px);
+}
+.batt-bolt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:11px;line-height:1;color:#FDE68A;text-shadow:0 0 6px rgba(253,230,138,.8)}
+.batt-info{width:60px;text-align:center;line-height:1.25}
+.batt-pct{display:block;font-size:10px;font-weight:800;color:#BFD3E8;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.batt-eta{display:block;margin-top:1px;font-size:9px;font-weight:700;color:#8FA3BD;word-break:keep-all}
+.batt-gauge.is-charging .batt-pct{color:#A7F3D0}
+
+/* ================= 야간 초저조도 디밍 ================= */
+.bedside{transition:background-color .8s ease}
+.bedside.is-dim{background:#000}
+.dim-overlay{position:absolute;inset:0;z-index:6;background:#000;opacity:0;pointer-events:none;transition:opacity .8s ease}
+.bedside.is-dim .dim-overlay{opacity:var(--dim-o,.65)}
+.bedside.is-dim.is-lifted .dim-overlay{opacity:0}
+.bedside.is-dim .bs-alert{z-index:7}
+.dim-ind{
+  position:absolute;left:50%;top:calc(44px + env(safe-area-inset-top, 0px));transform:translateX(-50%);z-index:8;
+  margin:0;padding:3px 10px;border-radius:999px;background:rgba(0,0,0,.6);
+  border:1px solid rgba(120,105,78,.35);color:#6F6248;font-size:10px;font-weight:700;letter-spacing:.01em;
+  white-space:nowrap;pointer-events:none;line-height:1.5;
+}
+body.dim-active .batt-gauge{opacity:.78;filter:brightness(.62) saturate(.55)}
+body.dim-active.dim-lifted .batt-gauge{filter:none}
+.bedside.is-dim .bs-top{color:#6B5E46}
+.bedside.is-dim .bs-dot{background:#7A6A3E;box-shadow:0 0 0 3px rgba(122,106,62,.18)}
+.bedside.is-dim .bs-zero{color:#6B7A5A;border-color:rgba(107,122,90,.35)}
+.bedside.is-dim .bs-clock{color:#5C5340}
+.bedside.is-dim .bs-elapsed .bs-k{color:#5A5142}
+.bedside.is-dim .bs-elapsed b{color:#7C705A}
+.bedside.is-dim .bs-ring-track{stroke:#0E1512}
+.bedside.is-dim .bs-ring-arc{stroke:#356E63;filter:drop-shadow(0 0 4px rgba(53,110,99,.25));transition:stroke-dashoffset .2s linear,stroke .6s ease}
+.bedside.is-dim .bs-ring .ring-tick{stroke:#1E2C28}
+.bedside.is-dim .bs-ring .ring-tick.major{stroke:#2A4640}
+.bedside.is-dim .bs-ring-k{color:#5A5142}
+.bedside.is-dim .bs-ring-center b{color:#7C705A}
+.bedside.is-dim .bs-ring-target{color:#5F6E55}
+.bedside.is-dim .bs-ring-dot{stroke:#000}
+.bedside.is-dim .bs-ring-legend{color:#5A5142}
+.bedside.is-dim .bs-ring-legend .brl-k{color:#5F6E55}
+.bedside.is-dim .bs-ring-legend .brl-chip{background:#070A08;border-color:#181C15;color:#6C6350}
+.bedside.is-dim .bs-meter-track{background:#070B0A;border-color:#141A15}
+.bedside.is-dim .bs-meter-fill{background:linear-gradient(90deg,#164A44,#2F6F63)}
+.bedside.is-dim .bs-meter-fill.hot{background:linear-gradient(90deg,#2F6F63,#8A5A2B)}
+.bedside.is-dim .bs-meter-row{color:#5A5142}
+.bedside.is-dim .bs-cal{color:#4E4637}
+.bedside.is-dim .bs-count{background:#070A09;border-color:#151A15}
+.bedside.is-dim .bs-count span{color:#5A5142}
+.bedside.is-dim .bs-count b{color:#7C705A}
+.bedside.is-dim .bs-count.loud b{color:#6E7A82}
+.bedside.is-dim .bs-count small{color:#4E4637}
+.bedside.is-dim .bs-wake{color:#5F7258}
+.bedside.is-dim .bs-wake.warn{color:#8A713E}
+.bedside.is-dim .bs-wake.bad{color:#8A5A4A}
+.bedside.is-dim .bs-audio{color:#8A5A4A;background:rgba(120,60,50,.12);border-color:rgba(138,90,74,.35)}
+.bedside.is-dim .bs-start-banner{background:rgba(40,70,64,.25);border-color:rgba(90,120,110,.4);color:#9A9583}
+.bedside.is-dim .bs-hint{color:#4A4335}
+.bedside.is-dim .bs-hint b{color:#6B6049}
+.bedside.is-dim .bs-stop{
+  background:radial-gradient(circle at 50% 30%, #0C1A19 0%, #0A1416 60%, #060C0D 100%);
+  border-color:rgba(110,140,130,.38);color:#8A8F7E;
+  box-shadow:0 0 0 6px rgba(60,90,84,.06), 0 0 18px rgba(53,110,99,.16), inset 0 1px 0 rgba(255,255,255,.04);
+}
+.bedside.is-dim .bs-stop-ic{background:#8A8F7E;box-shadow:none}
+
+/* ================= 설정: 초저조도 · 요약 메일 ================= */
+.dim-row, .dim-level-row, .mail-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:12px 13px;border:1px solid rgba(148,183,224,.2);border-radius:16px;background:rgba(7,13,25,.42)}
+.dim-level-row.is-off{opacity:.5}
+.dim-pill{
+  appearance:none;cursor:pointer;min-width:52px;min-height:44px;padding:6px 9px;border-radius:12px;
+  border:1px solid rgba(148,183,224,.28);background:rgba(255,255,255,.04);color:#CBD5E1;
+  font-size:12.5px;font-weight:800;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+.dim-pill:hover{border-color:rgba(245,185,113,.55);color:#fff}
+.dim-pill.is-on{background:linear-gradient(180deg,#F5B971,#D99A4E);border-color:transparent;color:#1a1206;box-shadow:0 6px 16px rgba(217,154,78,.22)}
+.mail-row{flex-direction:column;align-items:stretch;gap:8px}
+.mail-row .target-head{flex:0 0 auto}
+.mail-input{
+  width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(148,183,224,.26);
+  background:rgba(7,13,25,.55);color:#E8EEF7;font-size:13.5px;font-family:inherit;padding:9px 12px;
+}
+.mail-input::placeholder{color:#5C6F8A}
+.mail-input:focus{outline:none;border-color:rgba(94,234,212,.7);box-shadow:0 0 0 3px rgba(94,234,212,.14)}
+.mail-note{margin:0;font-size:11px;line-height:1.55;color:var(--dim)}
+.mail-note.on{color:#A7F3D0}
+
+/* ================= 종료 브리핑: 요약 메일 ================= */
+.brief-mail-row{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.brief-mail{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  flex:1 1 auto;min-height:46px;padding:8px 12px;border-radius:13px;text-decoration:none;
+  border:1px solid rgba(94,234,212,.42);background:rgba(94,234,212,.10);color:#CCFBF1;
+  font-size:13.5px;font-weight:800;line-height:1.25;cursor:pointer;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+.brief-mail:hover{background:rgba(94,234,212,.18)}
+.brief-mail-status{margin:-4px 0 10px;font-size:11.5px;font-weight:700;line-height:1.5;color:var(--muted)}
+.brief-mail-status.on{color:#A7F3D0}
+.brief-mail-status.err{color:#FCA5A5}
+
 /* ================= reduced motion ================= */
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}

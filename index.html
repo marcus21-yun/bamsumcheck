@@ -17,7 +17,7 @@
 <meta property="og:title" content="밤숨체크 — 오늘 밤 체크">
 <meta property="og:description" content="원본 음성 저장 0 B. 화면 켜 둔 채 밤 소리를 숫자로만 세어 3일 생활 패턴 기록과 진료 상담 참고용 1장 요약을 만들어요.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/app.css?v=20261231b">
+<link rel="stylesheet" href="css/app.css?v=20261231c">
 </head>
 <body>
 
@@ -174,6 +174,44 @@
       <button type="button" class="voice-toggle is-on" id="voiceBriefToggle" role="switch" aria-checked="true">켜짐</button>
     </div>
 
+    <div class="dim-row">
+      <div class="target-head">
+        <p class="target-k">야간 초저조도 화면</p>
+        <p class="target-desc" id="dimDesc">‘시작’을 누르면 배경을 순검정(#000000)으로 바꾸고 글자·링을 어둡게 덮어요. 브라우저는 기기 밝기 자체는 바꿀 수 없어요.</p>
+      </div>
+      <button type="button" class="voice-toggle is-on" id="dimModeToggle" role="switch" aria-checked="true">켜짐</button>
+    </div>
+
+    <div class="dim-level-row" id="dimLevelRow">
+      <div class="target-head">
+        <p class="target-k">초저조도 강도</p>
+        <p class="target-desc">야간 화면을 한 번 탭하면 4초 동안 잠깐 밝아져 숫자를 읽을 수 있어요. ‘종료’는 한 번에 눌러요.</p>
+      </div>
+      <div class="target-pills dim-pills" role="group" aria-label="초저조도 강도 선택">
+        <button type="button" class="dim-pill is-on" data-dimlevel="최저" aria-pressed="true">최저</button>
+        <button type="button" class="dim-pill" data-dimlevel="어둡게" aria-pressed="false">어둡게</button>
+        <button type="button" class="dim-pill" data-dimlevel="보통" aria-pressed="false">보통</button>
+      </div>
+    </div>
+
+    <div class="mail-row">
+      <div class="target-head">
+        <p class="target-k">종료 요약 받을 이메일</p>
+        <p class="target-desc">종료 브리핑의 ‘📧 요약 메일 보내기’를 누르면 이 주소로 메일 앱이 열려요. 이 브라우저에만 저장되고, 비워 두면 아무데도 보내지 않아요.</p>
+      </div>
+      <input id="summaryEmail" class="mail-input" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="example@gmail.com" aria-label="종료 요약 받을 이메일">
+      <p class="mail-note" id="summaryEmailNote">비어 있어요 — 메일 주소 없이도 ‘요약 메일 보내기’는 열려요.</p>
+    </div>
+
+    <div class="mail-row">
+      <div class="target-head">
+        <p class="target-k">자동 발송 웹훅 URL (선택)</p>
+        <p class="target-desc">비워 두면 외부 요청은 0건이에요. 구글 Apps Script 웹앱 주소(https://script.google.com/macros/s/.../exec)를 저장하면 ‘종료’ 때 요약을 자동으로 POST 해요.</p>
+      </div>
+      <input id="summaryWebhook" class="mail-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" placeholder="https://script.google.com/macros/s/.../exec" aria-label="자동 발송 웹훅 URL (선택)">
+      <p class="mail-note" id="summaryWebhookNote">비어 있음 — 외부 요청 0건 (기본값)</p>
+    </div>
+
     <div class="settings-actions">
       <button type="button" class="btn-ghost" id="demoBtn">예시 3일 데이터 채우기</button>
       <button type="button" class="btn-ghost danger" id="resetBtn">기록 전체 초기화</button>
@@ -319,15 +357,34 @@
     </div>
   </div>
 
+  <div id="dimOverlay" class="dim-overlay" aria-hidden="true"></div>
+  <div id="dimIndicator" class="dim-ind" role="status" aria-live="polite" hidden>초저조도 켜짐 · 화면 탭 시 잠깐 밝게</div>
+
   <button type="button" id="stopBtn" class="bs-stop" aria-label="밤숨체크 종료">
     <span class="bs-stop-ic" aria-hidden="true"></span>
     <span class="bs-stop-label" id="stopBtnLabel">종료</span>
   </button>
 </div>
 
+<!-- 왼쪽 세로 배터리 게이지 (잔량은 기기가 알려 줄 때만 · 예상 소모는 추정치) -->
+<aside id="batteryGauge" class="batt-gauge" aria-label="배터리 예상 소모량">
+  <div class="batt-track" aria-hidden="true">
+    <div class="batt-fill" id="battFill"></div>
+    <span class="batt-bolt" id="battBolt" hidden>⚡</span>
+  </div>
+  <div class="batt-info">
+    <b class="batt-pct" id="battPct">배터리 확인 중…</b>
+    <span class="batt-eta" id="battEta"></span>
+  </div>
+</aside>
+
 <div id="briefBox" class="brief-box" role="status" aria-live="polite" hidden>
   <p class="brief-k">밤숨체크 종료 브리핑</p>
   <p id="briefText" class="brief-text"></p>
+  <div class="brief-mail-row">
+    <a class="brief-mail" id="briefMailBtn" href="mailto:?subject=&amp;body=">📧 요약 메일 보내기</a>
+  </div>
+  <p id="briefMailStatus" class="brief-mail-status" role="status" aria-live="polite"></p>
   <div class="brief-actions">
     <button type="button" class="ms-btn" id="briefReplayBtn">다시 듣기</button>
     <button type="button" class="ms-btn ms-ghost" id="briefCloseBtn">닫기</button>
@@ -336,8 +393,8 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/store.js?v=20261231b"></script>
-<script src="js/detector.js?v=20261231b"></script>
-<script src="js/app.js?v=20261231b"></script>
+<script src="js/store.js?v=20261231c"></script>
+<script src="js/detector.js?v=20261231c"></script>
+<script src="js/app.js?v=20261231c"></script>
 </body>
 </html>

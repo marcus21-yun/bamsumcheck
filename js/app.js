@@ -91,6 +91,294 @@
     if (note) note.textContent = '권장 수면 ' + targetHours + '시간 기준 · 야간 화면에서 남은 시간만큼 원형 링이 줄어들어요';
     var tl = el('bsTargetLabel');
     if (tl) tl.textContent = '권장 수면 ' + targetHours + '시간';
+    renderBattery();
+  }
+
+  /* ---------- 왼쪽 세로 배터리 게이지 · 정직한 예상 소모량 ---------- */
+  /* 화면을 켜 둔 어두운 OLED 기준 시간당 약 3.5% 소모를 가정한 추정치. 실제와 다를 수 있어 항상 ‘추정치’로 표시한다. */
+  var BATTERY_RATE_PCT_PER_H = 3.5;
+  var battery = { supported: null, level: null, charging: false, manager: null };
+
+  function batteryEstimatePct() {
+    return Math.max(1, Math.round(targetHours * BATTERY_RATE_PCT_PER_H));
+  }
+
+  function renderBattery() {
+    var gauge = el('batteryGauge');
+    if (!gauge) return;
+    var fill = el('battFill'), bolt = el('battBolt'), pct = el('battPct'), eta = el('battEta');
+    var est = batteryEstimatePct();
+    var live = battery.supported === true && typeof battery.level === 'number';
+    gauge.classList.toggle('is-unknown', !live);
+    gauge.classList.toggle('is-charging', live && battery.charging === true);
+    if (live) {
+      var lv = Math.max(0, Math.min(100, Math.round(battery.level * 100)));
+      if (fill) fill.style.height = lv + '%';
+      if (bolt) bolt.hidden = !battery.charging;
+      gauge.classList.toggle('is-low', lv <= 20 && !battery.charging);
+      if (battery.charging) {
+        setText(pct, '잔량 ' + lv + '%');
+        setText(eta, '충전 중 · 추정 -' + est + '%');
+      } else {
+        setText(pct, '잔량 ' + lv + '%');
+        setText(eta, '예상 -' + est + '% · 추정치');
+      }
+      gauge.setAttribute('aria-label', '배터리 ' + (battery.charging ? '충전 중, 잔량 ' : '잔량 ') + lv + '% · 권장 수면 ' + targetHours + '시간 예상 소모 -' + est + '% 추정치');
+    } else {
+      /* getBattery()를 지원하지 않는 브라우저: 잔량을 지어내지 않고 충전기 권장 + 추정 소모만 표시 */
+      if (fill) fill.style.height = '0%';
+      if (bolt) bolt.hidden = true;
+      gauge.classList.remove('is-low');
+      setText(pct, '충전기 권장');
+      setText(eta, '추정 -' + est + '%');
+      gauge.setAttribute('aria-label', '배터리 잔량을 읽을 수 없는 브라우저예요. 충전기 권장 · 권장 수면 ' + targetHours + '시간 예상 소모 -' + est + '% 추정치');
+    }
+  }
+
+  function initBattery() {
+    renderBattery();
+    try {
+      if (navigator.getBattery) {
+        navigator.getBattery().then(function (bm) {
+          battery.manager = bm;
+          battery.supported = true;
+          battery.level = bm.level;
+          battery.charging = !!bm.charging;
+          renderBattery();
+          var upd = function () { battery.level = bm.level; battery.charging = !!bm.charging; renderBattery(); };
+          try { bm.addEventListener('levelchange', upd); } catch (e) { /* noop */ }
+          try { bm.addEventListener('chargingchange', upd); } catch (e) { /* noop */ }
+          try { bm.onlevelchange = upd; } catch (e) { /* noop */ }
+          try { bm.onchargingchange = upd; } catch (e) { /* noop */ }
+        }).catch(function () { battery.supported = false; renderBattery(); });
+      } else {
+        battery.supported = false;
+      }
+    } catch (e) {
+      battery.supported = false;
+    }
+  }
+
+  /* ---------- 야간 초저조도 디밍 (OLED 순검정 · 화면 탭 4초 밝게) ---------- */
+  var DIM_KEY = 'bamsum.dimMode';
+  var DIM_LEVEL_KEY = 'bamsum.dimLevel';
+  var DIM_LEVELS = { '최저': 0.65, '어둡게': 0.40, '보통': 0.15 };
+  var dimModeOn = true;
+  var dimLevel = '최저';
+  var dimLiftTimer = null;
+
+  function loadDimSettings() {
+    try {
+      var v = global.localStorage.getItem(DIM_KEY);
+      if (v === '0') dimModeOn = false;
+      else if (v === '1') dimModeOn = true;
+      var lv = global.localStorage.getItem(DIM_LEVEL_KEY);
+      if (lv && Object.prototype.hasOwnProperty.call(DIM_LEVELS, lv)) dimLevel = lv;
+    } catch (e) { /* noop */ }
+    updateDimUi();
+  }
+
+  function updateDimUi() {
+    var b = el('dimModeToggle');
+    if (b) {
+      b.setAttribute('aria-checked', dimModeOn ? 'true' : 'false');
+      b.classList.toggle('is-on', dimModeOn);
+      b.textContent = dimModeOn ? '켜짐' : '꺼짐';
+    }
+    document.querySelectorAll('.dim-pill').forEach(function (p) {
+      var on = p.getAttribute('data-dimlevel') === dimLevel;
+      p.classList.toggle('is-on', on);
+      p.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var row = el('dimLevelRow');
+    if (row) row.classList.toggle('is-off', !dimModeOn);
+    var desc = el('dimDesc');
+    if (desc) {
+      desc.textContent = dimModeOn
+        ? '‘시작’을 누르면 배경을 순검정(#000000)으로 바꾸고 글자·링을 어둡게 덮어요(지금 ‘' + dimLevel + '’ 강도, 화면을 탭하면 4초 밝게). 브라우저는 기기 밝기 자체는 바꿀 수 없어요.'
+        : '꺼짐 — 시작해도 야간 화면은 기존 밝기 그대로예요. 브라우저는 기기 밝기 자체는 바꿀 수 없어요.';
+    }
+  }
+
+  function setDimMode(on) {
+    dimModeOn = !!on;
+    try { global.localStorage.setItem(DIM_KEY, dimModeOn ? '1' : '0'); } catch (e) { /* noop */ }
+    updateDimUi();
+    if (rec) applyBedsideDim();
+    showToast(dimModeOn ? '야간 초저조도 화면을 켰어요.' : '야간 초저조도 화면을 껐어요.');
+  }
+
+  function setDimLevel(v) {
+    if (!Object.prototype.hasOwnProperty.call(DIM_LEVELS, v)) return;
+    dimLevel = v;
+    try { global.localStorage.setItem(DIM_LEVEL_KEY, v); } catch (e) { /* noop */ }
+    updateDimUi();
+    if (rec) applyBedsideDim();
+    showToast('초저조도 강도: ' + v);
+  }
+
+  function dimActive() { return !!(rec && dimModeOn); }
+
+  function applyBedsideDim() {
+    var b = el('bedside');
+    if (!b) return;
+    b.classList.toggle('is-dim', dimModeOn);
+    b.classList.remove('is-lifted');
+    b.style.setProperty('--dim-o', dimModeOn ? String(DIM_LEVELS[dimLevel] || 0.65) : '0');
+    document.body.classList.toggle('dim-active', dimModeOn);
+    document.body.classList.remove('dim-lifted');
+    clearTimeout(dimLiftTimer);
+    var ind = el('dimIndicator');
+    if (ind) {
+      ind.hidden = !dimModeOn;
+      if (dimModeOn) setText(ind, '초저조도 켜짐 · 화면 탭 시 잠깐 밝게');
+    }
+  }
+
+  function clearBedsideDim() {
+    var b = el('bedside');
+    if (b) {
+      b.classList.remove('is-dim');
+      b.classList.remove('is-lifted');
+      try { b.style.removeProperty('--dim-o'); } catch (e) { /* noop */ }
+    }
+    document.body.classList.remove('dim-active');
+    document.body.classList.remove('dim-lifted');
+    clearTimeout(dimLiftTimer);
+    var ind = el('dimIndicator');
+    if (ind) ind.hidden = true;
+  }
+
+  function liftDim() {
+    var b = el('bedside');
+    if (!b || !b.classList.contains('is-dim')) return;
+    b.classList.add('is-lifted');
+    document.body.classList.add('dim-lifted');
+    var ind = el('dimIndicator');
+    if (ind) { ind.hidden = false; setText(ind, '잠깐 밝게 보는 중 · 4초 뒤 다시 어두워져요'); }
+    clearTimeout(dimLiftTimer);
+    dimLiftTimer = setTimeout(function () {
+      b.classList.remove('is-lifted');
+      document.body.classList.remove('dim-lifted');
+      if (ind && b.classList.contains('is-dim')) setText(ind, '초저조도 켜짐 · 화면 탭 시 잠깐 밝게');
+    }, 4000);
+  }
+
+  /* ---------- 종료 요약 메일 (mailto 링크 · 선택 웹훅 자동 발송) ---------- */
+  var SUMMARY_EMAIL_KEY = 'bamsum.summaryEmail';
+  var SUMMARY_WEBHOOK_KEY = 'bamsum.summaryWebhookUrl';
+
+  function savedSummaryEmail() {
+    try { return String(global.localStorage.getItem(SUMMARY_EMAIL_KEY) || '').trim(); } catch (e) { return ''; }
+  }
+  function savedWebhookUrl() {
+    try {
+      var u = String(global.localStorage.getItem(SUMMARY_WEBHOOK_KEY) || '').trim();
+      return /^https:\/\//i.test(u) ? u : '';
+    } catch (e) { return ''; }
+  }
+
+  function loadSummaryMail() {
+    var em = el('summaryEmail'), wh = el('summaryWebhook');
+    if (em) em.value = savedSummaryEmail();
+    if (wh) wh.value = (function () { try { return String(global.localStorage.getItem(SUMMARY_WEBHOOK_KEY) || ''); } catch (e) { return ''; } })();
+    updateSummaryMailNotes();
+  }
+
+  /* 주소에 붙인 ?webhook=<인코딩된 https URL> 을 이 기기에만 저장하고 주소창에서는 즉시 지운다.
+     공개 저장소에 주소를 적어 두지 않고도 한 번의 링크로 설정할 수 있게 한다. 없으면 아무 일도 하지 않아 외부 요청 0. */
+  function consumeWebhookParam() {
+    try {
+      var q = String(global.location.search || '');
+      if (!q || q.indexOf('webhook=') < 0) return false;
+      var params = new URLSearchParams(q);
+      var w = params.get('webhook');
+      if (!w) return false;
+      var url = String(w).trim();
+      params.delete('webhook');
+      var rest = params.toString();
+      var clean = global.location.pathname + (rest ? '?' + rest : '') + (global.location.hash || '');
+      try { global.history.replaceState(null, '', clean); } catch (e) { /* noop */ }
+      if (!/^https:\/\//i.test(url)) return false;
+      try { global.localStorage.setItem(SUMMARY_WEBHOOK_KEY, url); } catch (e) { return false; }
+      var wh = el('summaryWebhook');
+      if (wh) wh.value = url;
+      updateSummaryMailNotes();
+      showToast('자동 메일 발송 주소가 이 기기에 저장됐어요');
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function updateSummaryMailNotes() {
+    var emNote = el('summaryEmailNote'), whNote = el('summaryWebhookNote');
+    var em = savedSummaryEmail();
+    if (emNote) {
+      emNote.textContent = em ? ('저장됨(이 기기에만): ' + em + ' — ‘요약 메일 보내기’를 누르면 이 주소로 메일 앱이 열려요.') : '비어 있어요 — 메일 주소 없이도 ‘요약 메일 보내기’는 열려요.';
+      emNote.classList.toggle('on', !!em);
+    }
+    if (whNote) {
+      var u = savedWebhookUrl();
+      whNote.textContent = u ? '저장됨 — 종료할 때 이 주소로 요약을 자동 POST 해요.' : '비어 있음 — 외부 요청 0건 (기본값) · https:// 주소만 자동 발송에 써요.';
+      whNote.classList.toggle('on', !!u);
+    }
+  }
+
+  function onSummaryEmailInput() {
+    var em = el('summaryEmail');
+    if (!em) return;
+    var v = String(em.value || '').trim();
+    try { if (v) global.localStorage.setItem(SUMMARY_EMAIL_KEY, v); else global.localStorage.removeItem(SUMMARY_EMAIL_KEY); } catch (e) { /* noop */ }
+    updateSummaryMailNotes();
+  }
+
+  function onSummaryWebhookInput() {
+    var wh = el('summaryWebhook');
+    if (!wh) return;
+    var v = String(wh.value || '').trim();
+    try { if (v) global.localStorage.setItem(SUMMARY_WEBHOOK_KEY, v); else global.localStorage.removeItem(SUMMARY_WEBHOOK_KEY); } catch (e) { /* noop */ }
+    updateSummaryMailNotes();
+  }
+
+  function mailSubjectFor(s) {
+    var tag = s && s.nightDate ? shortDate(s.nightDate) : S.pad2(new Date().getMonth() + 1) + '/' + S.pad2(new Date().getDate());
+    return '[밤숨체크] ' + tag + ' 종료 요약';
+  }
+
+  function updateBriefMail(s) {
+    var a = el('briefMailBtn'), st = el('briefMailStatus');
+    var email = savedSummaryEmail();
+    var subject = mailSubjectFor(s);
+    var body = buildBetaText(s);
+    if (a) a.setAttribute('href', 'mailto:' + encodeURIComponent(email) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body));
+    if (st) {
+      st.classList.remove('on', 'err');
+      if (email) setText(st, '받을 이메일: ' + email + ' · 누르면 메일 앱에서 보내기 1번을 눌러요');
+      else setText(st, '설정에서 받을 이메일을 저장해 두면 자동으로 채워져요');
+    }
+  }
+
+  /* 웹훅 URL을 사용자가 직접 저장했을 때만 POST. 비어 있으면 외부 요청 0건. */
+  function autoSendSummary(s) {
+    var url = savedWebhookUrl();
+    if (!url) return;
+    var st = el('briefMailStatus');
+    var body = buildBetaText(s);
+    var payload = { subject: mailSubjectFor(s), body: body, summary: body, sentAt: new Date().toISOString() };
+    function fail() {
+      if (st) { st.classList.remove('on'); st.classList.add('err'); setText(st, '자동 발송 실패 — 아래 ‘📧 요약 메일 보내기’로 보내 주세요'); }
+    }
+    try {
+      if (typeof global.fetch !== 'function') { fail(); return; }
+      if (st) { st.classList.remove('on', 'err'); setText(st, '요약 메일 자동 발송 요청 중…'); }
+      Promise.resolve(global.fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      })).then(function () {
+        if (st) { st.classList.remove('err'); st.classList.add('on'); setText(st, '요약 메일 자동 발송 요청됨'); }
+      }).catch(fail);
+    } catch (e) { fail(); }
   }
 
   function buildRingTicks() {
@@ -945,6 +1233,8 @@
     if (!b) return;
     b.hidden = false;
     document.body.style.overflow = 'hidden';
+    document.body.classList.add('bedside-on');
+    document.body.classList.remove('home-top');
     var tm = !!(rec && rec.testMode);
     setText(el('bsBrandText'), tm ? '밤숨체크 · 화면 테스트' : '밤숨체크 · 측정 중');
     setText(el('bsZero'), tm ? '마이크 없음 (화면 테스트)' : '원본 음성 0 B');
@@ -967,12 +1257,16 @@
     if (rec && rec.ringMarkers && rec.ringMarkers.length) rec.ringMarkers.forEach(renderRingMarker);
     updateSleepRing(0);
     updateStartButtonState();
+    applyBedsideDim();
   }
 
   function closeBedside() {
     var b = el('bedside');
     if (b) b.hidden = true;
     document.body.style.overflow = '';
+    document.body.classList.remove('bedside-on');
+    clearBedsideDim();
+    updateBattHomeVisibility();
     updateStartButtonState();
     var st = el('startBtn');
     if (st) { try { st.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
@@ -1104,6 +1398,8 @@
     var al = el('bsAlert'); if (al) al.hidden = true;
     var b = el('bedside'); if (b) b.hidden = true;
     document.body.style.overflow = '';
+    document.body.classList.remove('bedside-on');
+    clearBedsideDim();
     startNightCheck({ from: 'home' });
   }
 
@@ -1190,6 +1486,8 @@
     if (tx) tx.textContent = lastBriefText;
     var box = el('briefBox');
     if (box) box.hidden = false;
+    updateBriefMail(s);
+    autoSendSummary(s);
     speakBrief(lastBriefText);
   }
   function hideBriefing() {
@@ -1259,6 +1557,8 @@
         var latest = S.latestSessionFor(state, viewNight) || S.latestSession(state);
         bd.hidden = true;
         document.body.style.overflow = '';
+        document.body.classList.remove('bedside-on');
+        clearBedsideDim();
         updateStartButtonState();
         renderAll();
         if (latest && latest.status === 'INTERRUPTED') showBriefing(latest);
@@ -1301,10 +1601,10 @@
     return n ? String(n.value || '').trim() : '';
   }
 
-  function buildBetaText() {
+  function buildBetaText(sessionForced) {
     var L = [];
     var dates = threeDates();
-    var s = S.latestSessionFor(state, viewNight) || S.latestSession(state);
+    var s = sessionForced || S.latestSessionFor(state, viewNight) || S.latestSession(state);
     L.push('[밤숨체크 베타 테스트 요약]');
     if (s) {
       var b = S.bucketsFor(state, s.id);
@@ -1554,6 +1854,14 @@
     else setDockActive('dockStart');
   }
 
+  /* 홈에서는 첫 화면(중앙 잠자기 아이콘)이 보일 때만 왼쪽 배터리 바를 살짝 보여 주고, 스크롤하면 숨긴다 */
+  function updateBattHomeVisibility() {
+    var hero = document.querySelector('.hero.stage');
+    if (!hero) return;
+    var onTop = hero.getBoundingClientRect().bottom > 240;
+    document.body.classList.toggle('home-top', !rec && onTop);
+  }
+
   function bindStaticEvents() {
     var startBtn = el('startBtn');
     if (startBtn) startBtn.addEventListener('click', onStartClick);
@@ -1604,6 +1912,8 @@
     if (bsAlertClose) bsAlertClose.addEventListener('click', function () {
       var bd = el('bedside'); if (bd) bd.hidden = true;
       document.body.style.overflow = '';
+      document.body.classList.remove('bedside-on');
+      clearBedsideDim();
       updateStartButtonState();
       renderAll();
     });
@@ -1628,6 +1938,30 @@
     });
     var voiceToggle = el('voiceBriefToggle');
     if (voiceToggle) voiceToggle.addEventListener('click', function () { setVoiceBriefing(!voiceBriefingOn); });
+    /* 설정: 초저조도 디밍 */
+    var dimToggle = el('dimModeToggle');
+    if (dimToggle) dimToggle.addEventListener('click', function () { setDimMode(!dimModeOn); });
+    document.querySelectorAll('.dim-pill').forEach(function (b) {
+      b.addEventListener('click', function () { setDimLevel(b.getAttribute('data-dimlevel')); });
+    });
+    /* 설정: 종료 요약 이메일 · 선택 웹훅 */
+    var sumEmail = el('summaryEmail');
+    if (sumEmail) {
+      sumEmail.addEventListener('input', onSummaryEmailInput);
+      sumEmail.addEventListener('change', onSummaryEmailInput);
+    }
+    var sumWebhook = el('summaryWebhook');
+    if (sumWebhook) {
+      sumWebhook.addEventListener('input', onSummaryWebhookInput);
+      sumWebhook.addEventListener('change', onSummaryWebhookInput);
+    }
+    /* 야간 화면을 한 번 탭하면 4초 동안 잠깐 밝게 (종료 버튼 탭은 바로 종료) */
+    var bedNode = el('bedside');
+    if (bedNode) bedNode.addEventListener('click', function (e) {
+      if (!dimActive()) return;
+      if (e.target && e.target.closest && e.target.closest('#stopBtn')) return;
+      liftDim();
+    });
     var settingsTest = el('settingsTestBtn');
     if (settingsTest) settingsTest.addEventListener('click', startManualBedside);
     var settingsHelp = el('settingsHelpBtn');
@@ -1644,7 +1978,7 @@
     document.addEventListener('scroll', function () {
       if (dockTick) return;
       dockTick = true;
-      global.requestAnimationFrame(function () { dockTick = false; updateDockActive(); });
+      global.requestAnimationFrame(function () { dockTick = false; updateDockActive(); updateBattHomeVisibility(); });
     }, { passive: true });
 
     var fab = el('faqFab');
@@ -1718,6 +2052,7 @@
 
   /* ================== 시작 ================== */
   function init() {
+    var autoStart = wantsOneClickStart();
     state = S.load();
     var recovered = recoverInterrupted();
     viewNight = S.currentNightDate();
@@ -1727,12 +2062,17 @@
     }
     loadTargetHours();
     loadVoiceBriefing();
+    loadDimSettings();
+    loadSummaryMail();
+    consumeWebhookParam();
+    initBattery();
     buildRingTicks();
     updateTargetUi();
     bindStaticEvents();
     renderAll();
     updateStartButtonState();
     setDockActive('dockStart');
+    updateBattHomeVisibility();
     if (recovered && recovered.length) {
       var lastRec = recovered[recovered.length - 1];
       showRecoverAlert(lastRec);
@@ -1741,7 +2081,7 @@
     initInstallHint();
     /* 홈 화면 아이콘(/?start=1)으로 열면 한 번도 안 누르고 바로 시작을 시도한다.
        막히면 화면 안쪽 복구 시트가 바로 뜨고, 홈의 하단 메뉴는 그대로 보인다. */
-    if (wantsOneClickStart() && !rec) {
+    if (autoStart && !rec) {
       setTimeout(function () {
         if (!rec) startNightCheck({ auto: true });
       }, 50);
@@ -1757,6 +2097,9 @@
     getViewNight: function () { return viewNight; },
     isRecording: function () { return !!rec; },
     getTargetHours: function () { return targetHours; },
+    getDimMode: function () { return dimModeOn; },
+    getDimLevel: function () { return dimLevel; },
+    getBatteryInfo: function () { return { supported: battery.supported, level: battery.level, charging: battery.charging, estimatePct: batteryEstimatePct() }; },
     getRingMarkers: function () { return (rec && rec.ringMarkers) ? rec.ringMarkers.slice() : []; },
     buildBetaText: buildBetaText,
     isEmergency: isEmergency,
