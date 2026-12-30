@@ -34,8 +34,9 @@ a{color:inherit}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* ================= topbar ================= */
-.topbar{position:sticky;top:0;z-index:40;background:rgba(7,13,25,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(148,163,184,.14)}
+.topbar{position:sticky;top:0;z-index:40;background:rgba(11,16,32,.55);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid rgba(148,163,184,.06)}
 .topbar-inner{max-width:860px;margin:0 auto;height:56px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.session-chip{display:inline-flex;align-items:center;min-height:30px;padding:3px 10px;border-radius:999px;border:1px solid rgba(148,163,184,.22);background:rgba(255,255,255,.03);color:#8FA3BD;font-size:11px;font-weight:700;letter-spacing:.01em;text-decoration:none;white-space:nowrap}
 .brand{display:inline-flex;align-items:center;gap:8px;text-decoration:none;min-width:0}
 .brand-mark{display:inline-flex;color:var(--cyan)}
 .brand-name{font-weight:800;font-size:17px;letter-spacing:-.02em;color:#fff;white-space:nowrap}
@@ -397,6 +398,79 @@ h1,h2,h3{margin:0;letter-spacing:-.03em;line-height:1.22;font-weight:800}
   .day-dot .dd-sub{font-size:10px}
 }
 
+/* ================= 홈 화면 1클릭 아이콘 안내 ================= */
+.install-hint{margin-top:14px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.install-btn{appearance:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:999px;background:rgba(94,234,212,.08);border:1px dashed rgba(94,234,212,.45);color:#CCFBF1;font-size:12px;font-weight:700;line-height:1.3}
+.install-ic{display:inline-flex;width:18px;height:18px;border-radius:50%;align-items:center;justify-content:center;background:rgba(94,234,212,.22);font-size:13px;line-height:1;flex:0 0 auto}
+.install-close{appearance:none;cursor:pointer;width:30px;height:30px;border-radius:50%;border:1px solid rgba(148,163,184,.25);background:transparent;color:var(--muted);font-size:12px;line-height:1;flex:0 0 auto}
+.install-guide{flex:1 1 100%;margin:2px 0 0;font-size:11.5px;line-height:1.55;color:var(--muted)}
+
+/* ================= 중앙 잠자기 버튼 (녹음기 빨간 버튼처럼 하나만) ================= */
+.svg-defs{position:absolute;width:0;height:0;overflow:hidden}
+.hero.stage{
+  min-height:calc(100vh - 56px);
+  min-height:calc(100svh - 56px);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;gap:0;padding:0;
+}
+.stage-cap{display:inline-flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12.5px;font-weight:700;letter-spacing:.02em;color:#93A4BC}
+.stage-dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px rgba(94,234,212,.9);flex:0 0 auto}
+.sleep-btn{
+  appearance:none;border:none;background:transparent;padding:0;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:22px;
+  -webkit-tap-highlight-color:transparent;width:auto;
+}
+.sleep-disc{
+  position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 auto;
+  width:min(60vw, 216px);height:min(60vw, 216px);border-radius:50%;
+  background:radial-gradient(circle at 50% 30%, #4C55C9 0%, #2B3287 46%, #171D52 100%);
+  border:1px solid rgba(165,180,252,.42);
+  box-shadow:0 0 0 12px rgba(99,102,241,.10), 0 0 60px rgba(99,102,241,.55), 0 24px 60px rgba(2,6,18,.6), inset 0 2px 0 rgba(255,255,255,.22), inset 0 -18px 34px rgba(6,10,40,.55);
+  animation:sleepHalo 2.8s ease-in-out infinite;
+  transition:transform .12s, filter .12s;
+  overflow:hidden;
+}
+.sleep-disc::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 50% 100%, rgba(253,230,138,.12), rgba(253,230,138,0) 55%);pointer-events:none}
+.sleep-disc svg{width:64%;height:64%;display:block;filter:drop-shadow(0 0 10px rgba(253,230,138,.35))}
+.sleep-label{font-size:20px;font-weight:900;letter-spacing:-.02em;color:#fff;line-height:1.3}
+.sleep-btn:focus-visible{outline:none}
+.sleep-btn:focus-visible .sleep-disc{outline:3px solid var(--cyan);outline-offset:6px}
+.sleep-btn:active .sleep-disc{transform:scale(.95);filter:brightness(.94)}
+.sleep-btn:disabled{opacity:.7;cursor:progress}
+@keyframes sleepHalo{
+  0%,100%{box-shadow:0 0 0 12px rgba(99,102,241,.10), 0 0 56px rgba(99,102,241,.50), 0 24px 60px rgba(2,6,18,.6), inset 0 2px 0 rgba(255,255,255,.22), inset 0 -18px 34px rgba(6,10,40,.55)}
+  50%{box-shadow:0 0 0 22px rgba(99,102,241,.05), 0 0 92px rgba(129,140,248,.78), 0 24px 60px rgba(2,6,18,.6), inset 0 2px 0 rgba(255,255,255,.22), inset 0 -18px 34px rgba(6,10,40,.55)}
+}
+.stage-sub{margin:0 0 12px;font-size:12.5px;font-weight:600;color:#6E819C;line-height:1.5}
+.stage .mic-msg{max-width:420px}
+
+/* ================= 첫 화면 아래 안내 ================= */
+.below-fold{padding:4px 0 10px;max-width:640px}
+.below-fold .lead{margin:0 0 14px;font-size:15px;color:var(--ink2);line-height:1.7}
+.below-fold .lead b{color:#fff}
+.below-fold .notice-box{margin-top:0}
+
+/* ================= 원클릭 시작 화면 (?start=1) ================= */
+body.lp-lock{overflow:hidden}
+.launch-pad{
+  position:fixed;inset:0;z-index:88;
+  background:
+    radial-gradient(560px 460px at 50% 46%, rgba(99,102,241,.20), rgba(99,102,241,0) 68%),
+    radial-gradient(700px 520px at 85% -10%, rgba(56,189,248,.12), rgba(56,189,248,0) 62%),
+    #0b1020;
+  color:var(--ink);
+  display:flex;flex-direction:column;
+  padding:calc(14px + env(safe-area-inset-top, 0px)) 20px calc(18px + var(--safe-b));
+  overflow:hidden;
+}
+.lp-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;font-weight:800;color:var(--muted);flex:0 0 auto}
+.lp-brand{display:inline-flex;align-items:center;gap:7px;color:var(--cyan);font-size:14px;letter-spacing:-.01em}
+.lp-zero{font-size:11.5px;font-weight:700;color:#93A4BC;border:1px solid rgba(148,163,184,.28);border-radius:999px;padding:4px 10px}
+.lp-main{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:0}
+.lp-label{margin:22px 0 0;font-size:13px;font-weight:700;color:#CCFBF1;line-height:1.5}
+.lp-status{margin:6px 0 0;min-height:1.5em;font-size:13px;font-weight:700;color:#FDE68A;line-height:1.5;max-width:340px}
+.lp-later{appearance:none;background:none;border:none;cursor:pointer;padding:12px 12px;margin-top:8px;color:var(--muted);font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+
 /* ================= reduced motion ================= */
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
@@ -411,6 +485,7 @@ h1,h2,h3{margin:0;letter-spacing:-.03em;line-height:1.22;font-weight:800}
     font-size:9pt;min-height:0 !important;
   }
   .topbar, .hero, #nights, #morning, .footer, .faq-fab, .toast, .faq-dialog, .bedside,
+  .launch-pad, .install-hint, .below-fold,
   .report-toolbar, .beta-note-label, .beta-note, .copy-fallback{ display:none !important; }
   main.page{max-width:none !important;margin:0 !important;padding:0 !important;display:block !important}
   .report-sec{margin:0 !important;padding:0 !important}

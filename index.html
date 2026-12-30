@@ -4,16 +4,29 @@
 <meta charset="utf-8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2307101F'/%3E%3Cpath d='M40 14a20 20 0 1 0 10 30A16 16 0 0 1 40 14z' fill='%235EEAD4'/%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#070D19">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="밤숨체크">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <meta name="color-scheme" content="dark">
 <title>밤숨체크 — 오늘 밤 체크 · 가정용 참고 도구</title>
 <meta name="description" content="잠들기 전 버튼 한 번, 아침에 10초 체크. 화면을 켜 둔 채 소리 크기만 숫자로 세어 10분 단위 생활 패턴 기록을 남겨요. 원본 음성 저장 0 B · 서버 전송 0 B. 가정용 참고 도구.">
 <meta property="og:title" content="밤숨체크 — 오늘 밤 체크">
 <meta property="og:description" content="원본 음성 저장 0 B. 화면 켜 둔 채 밤 소리를 숫자로만 세어 3일 생활 패턴 기록과 진료 상담 참고용 1장 요약을 만들어요.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=20261231a">
 </head>
 <body>
+
+<svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true" focusable="false"><symbol id="sleepMoon" viewBox="0 0 96 96">
+  <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="#FDE68A" transform="translate(8 22) scale(2.7)"/>
+  <path d="M63 20h15l-15 15h15" fill="none" stroke="#C7D2FE" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M79 34h10l-10 10h10" fill="none" stroke="#C7D2FE" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M85 48h6l-6 6h6" fill="none" stroke="#A5B4FC" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</symbol></svg>
 
 <header class="topbar">
   <div class="topbar-inner">
@@ -22,37 +35,49 @@
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="currentColor" stroke="none"/></svg>
       </span>
       <span class="brand-name">밤숨체크</span>
-      <small>가정용 참고 도구</small>
     </a>
-    <span class="top-badge"><i aria-hidden="true"></i>원본 음성 0 B</span>
+    <a class="session-chip" href="#infoSec" aria-label="기기 전용, 로그인 없음. 저장 방식 안내로 이동">기기 전용 · 로그인 없음</a>
   </div>
 </header>
 
 <main id="top" class="page">
 
-  <!-- 1. 오늘 밤 시작 -->
-  <section class="hero" aria-labelledby="heroTitle">
-    <p class="eyebrow">야간 생활 패턴 기록 · 웹 베타</p>
-    <h1 id="heroTitle">잠들기 전 한 번,<br><em>아침에 10초 체크.</em></h1>
-    <p class="lead">휴대폰을 충전기에 꽂고 <b>화면만 켜 둔 채</b> 주무세요. 소리는 기기 안에서만 숫자로 바뀌고, 녹음 파일은 만들지 않아요.</p>
-
-    <button type="button" id="startBtn" class="btn-primary btn-big">
-      <span class="bp-main">오늘 밤 체크 시작</span>
-      <span class="bp-sub">마이크 권한을 묻고 어두운 야간 화면으로 바뀌어요</span>
+  <!-- 1. 오늘 밤 시작 — 화면 중앙에 잠자기 아이콘 버튼 하나만 -->
+  <section class="hero stage" aria-label="오늘 밤 체크 시작">
+    <h1 id="heroTitle" class="sr-only">밤숨체크 — 오늘 밤 체크</h1>
+    <button type="button" id="startBtn" class="sleep-btn" aria-label="오늘 밤 체크 시작">
+      <span class="sleep-disc" aria-hidden="true"><svg viewBox="0 0 96 96"><use href="#sleepMoon"/></svg></span>
+      <span class="sr-only">오늘 밤 체크 시작</span>
     </button>
 
     <div id="micMsg" class="mic-msg" role="status" hidden></div>
     <div id="micFallbackRow" class="mic-fallback" hidden>
       <button type="button" class="btn-ghost" id="manualBtn">측정 없이 오늘 아침 체크만 남기기</button>
     </div>
+  </section>
+
+  <!-- 아래로 스크롤하면 나오는 정보·설정 (로그인 없음 · 기기 전용) -->
+  <section class="below-fold" id="infoSec" tabindex="-1" aria-label="소개와 안내">
+    <p class="stage-cap"><span class="stage-dot" aria-hidden="true"></span>충전기 연결 · 원본 음성 0 B</p>
+    <p class="lead">휴대폰을 충전기에 꽂고 <b>화면만 켜 둔 채</b> 주무세요. 소리는 기기 안에서만 숫자로 바뀌고, 녹음 파일은 만들지 않아요. <b>계정·로그인·서버 저장 없이</b> 이 기기의 브라우저에만 3일 기록이 남아요.</p>
+    <p class="stage-sub" id="stageSub">마이크 권한을 묻고 어두운 야간 화면으로 바뀌어요</p>
 
     <div class="notice-box" id="webNotice">웹 테스트 모드: 화면을 켜 둔 상태에서만 측정됩니다(충전기 연결 권장). 잠금화면 백그라운드 측정은 추후 안드로이드 앱에서 지원 예정입니다.</div>
+
+    <div id="installHint" class="install-hint" hidden>
+      <button type="button" class="install-btn" id="installBtn">
+        <span class="install-ic" aria-hidden="true">＋</span><span>홈 화면에 1클릭 아이콘 추가</span>
+      </button>
+      <button type="button" class="install-close" id="installClose" aria-label="홈 화면 추가 안내 닫기">✕</button>
+      <p class="install-guide" id="installGuide" hidden>Chrome 오른쪽 위 ⋮ → ‘앱 설치’(또는 ‘홈 화면에 추가’)를 누르면 다음부터 아이콘 한 번으로 시작해요.</p>
+    </div>
 
     <ul class="chips" aria-label="이 도구의 원칙">
       <li>원본 음성 0 B</li>
       <li>서버 전송 0 B</li>
       <li>무착용</li>
       <li>3일 로컬 저장</li>
+      <li>로그인 없음</li>
     </ul>
   </section>
 
@@ -140,6 +165,26 @@
   <p class="faq-foot">서버로 아무것도 보내지 않는 오프라인 도움말이에요.</p>
 </dialog>
 
+<!-- 원클릭 시작 화면 (?start=1) : 자동 시작이 막히면 한 번만 터치 -->
+<div id="launchPad" class="launch-pad" role="dialog" aria-modal="true" aria-label="오늘 밤 체크 원클릭 시작" hidden>
+  <div class="lp-top">
+    <span class="lp-brand">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="currentColor"/></svg>
+      밤숨체크
+    </span>
+    <span class="lp-zero">원본 음성 0 B</span>
+  </div>
+  <div class="lp-main">
+    <button type="button" id="launchBtn" class="sleep-btn" aria-label="오늘 밤 체크 시작">
+      <span class="sleep-disc" aria-hidden="true"><svg viewBox="0 0 96 96"><use href="#sleepMoon"/></svg></span>
+      <span class="sr-only">터치 한 번으로 바로 시작 — 오늘 밤 체크 시작</span>
+    </button>
+    <p class="lp-label">충전기 연결 · 화면 켜짐 유지 · 원본 음성 0 B</p>
+    <p class="lp-status" id="launchStatus" role="status" aria-live="polite"></p>
+    <button type="button" id="launchLater" class="lp-later">나중에 / 일반 화면 보기</button>
+  </div>
+</div>
+
 <!-- 야간 측정 화면 (저전력 다크) -->
 <div id="bedside" class="bedside" role="dialog" aria-modal="true" aria-label="야간 측정 화면" hidden>
   <div class="bs-top">
@@ -180,8 +225,8 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/store.js"></script>
-<script src="js/detector.js"></script>
-<script src="js/app.js"></script>
+<script src="js/store.js?v=20261231a"></script>
+<script src="js/detector.js?v=20261231a"></script>
+<script src="js/app.js?v=20261231a"></script>
 </body>
 </html>
