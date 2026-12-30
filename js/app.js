@@ -1,0 +1,1082 @@
+/* 밤숨체크 웹 v2 — 화면 · 기록 · 도움말 · 요약 내보내기
+   원본 음성 0 B · 서버 전송 0 B · 외부 요청 0 */
+(function (global) {
+  'use strict';
+
+  var S = global.BamStore;
+  var A = global.BamAudio;
+
+  var state = null;
+  var viewNight = null;
+  var rec = null;            /* 측정 중 런타임 */
+  var wakeState = 'idle';    /* idle | pending | held | unsupported | released | denied */
+  var memoDebounce = null;
+  var toastTimer = null;
+
+  /* ---------- 작은 도우미 ---------- */
+  function el(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function setText(node, txt) {
+    if (!node) return;
+    if (node.__t !== txt) { node.__t = txt; node.textContent = txt; }
+  }
+  function fmtHM(d) { return S.pad2(d.getHours()) + ':' + S.pad2(d.getMinutes()); }
+  function shortDate(ymd) { var p = String(ymd).split('-'); return S.pad2(+p[1]) + '/' + S.pad2(+p[2]); }
+  function longDate(ymd) { var p = String(ymd).split('-'); return (+p[1]) + '월 ' + (+p[2]) + '일'; }
+  function dayTag(idx) { return idx === 0 ? 'D-2' : idx === 1 ? 'D-1' : '오늘'; }
+  function dayTagForDate(ymd) {
+    var today = S.currentNightDate();
+    if (ymd === today) return '오늘';
+    if (ymd === S.addDays(today, -1)) return 'D-1';
+    if (ymd === S.addDays(today, -2)) return 'D-2';
+    return '';
+  }
+  function threeDates() {
+    var today = S.currentNightDate();
+    return [S.addDays(today, -2), S.addDays(today, -1), today];
+  }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  function showToast(msg) {
+    var t = el('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 3400);
+  }
+
+  function prefersReduced() {
+    return !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function scrollToEl(node) {
+    if (!node) return;
+    try { node.scrollIntoView({ behavior: prefersReduced() ? 'auto' : 'smooth', block: 'start' }); } catch (e) { node.scrollIntoView(); }
+  }
+
+  /* ---------- 상태 문구 ---------- */
+  function durationText(s) {
+    var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
+    var ms = Math.max(0, end - s.startAt);
+    if (ms < 60000) return Math.round(ms / 1000) + '초';
+    var m = Math.round(ms / 60000);
+    if (m < 60) return m + '분';
+    return Math.floor(m / 60) + '시간 ' + (m % 60) + '분';
+  }
+
+  function modeLabel(s) { return s.mode === 'DEMO' ? '예시 데이터' : '마이크 측정'; }
+
+  function statusChip(s) {
+    if (s.status === 'INTERRUPTED') return { cls: 'bad', text: '측정 중단됨 (화면 잠금/종료 가능)' };
+    if (s.interruptReason === 'MIC_DENIED') return { cls: 'bad', text: '마이크 권한 거부 · 측정 없음' };
+    if (s.interruptReason === 'MANUAL') return { cls: 'warn', text: '수동 기록 · 측정 없음' };
+    return { cls: 'ok', text: '완료' };
+  }
+
+  function statusShort(s) {
+    if (s.status === 'INTERRUPTED') return '중단됨';
+    if (s.interruptReason === 'MIC_DENIED') return '권한 거부';
+    if (s.interruptReason === 'MANUAL') return '수동';
+    if (s.mode === 'DEMO') return '완료(예시)';
+    return '완료';
+  }
+
+  function statusBeta(s) {
+    if (s.status === 'INTERRUPTED') return '측정 중단됨 (화면 잠금/종료 가능)';
+    if (s.interruptReason === 'MIC_DENIED') return '마이크 권한 거부로 측정 없음';
+    if (s.interruptReason === 'MANUAL') return '측정 없이 아침 체크만';
+    return '정상 종료';
+  }
+
+  /* ---------- 시작 시 끊긴 측정 복구 ---------- */
+  function recoverInterrupted() {
+    var changed = false;
+    state.night_sessions.forEach(function (s) {
+      if (s.status === 'RECORDING') {
+        var end = (typeof s.lastSeenAt === 'number' && s.lastSeenAt >= s.startAt) ? s.lastSeenAt : s.startAt;
+        s.endAt = end;
+        s.status = 'INTERRUPTED';
+        s.interruptReason = s.interruptReason || 'PAGE_CLOSED';
+        s.durationMin = Math.max(0, Math.round((end - s.startAt) / 60000));
+        changed = true;
+      }
+    });
+    if (changed) {
+      S.prune(state);
+      S.save(state);
+    }
+    return changed;
+  }
+
+  /* ================== 차트 (SVG) ================== */
+  function buildChart(session, buckets, theme) {
+    var dark = theme === 'dark';
+    var cCough = dark ? '#FB7185' : '#E8607A';
+    var cLoud = dark ? '#38BDF8' : '#0EA5E9';
+    var cLabel = dark ? '#8FA3BF' : '#64748B';
+    var cGrid = dark ? 'rgba(148,163,184,.20)' : '#E2E8F0';
+    var cBase = dark ? 'rgba(148,163,184,.45)' : '#94A3B8';
+    var W = 480, H = 150, padL = 26, padR = 6, padT = 12, padB = 22;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var n = buckets.length || 1;
+    var maxV = 1;
+    buckets.forEach(function (b) {
+      maxV = Math.max(maxV, b.coughLikeCount || 0, b.loudBurstCount || 0);
+    });
+    var slot = Math.min(plotW / n, 36);
+    var p = [];
+    p.push('<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="10분 단위 기침 유사 소리와 큰 소리 구간 횟수 막대 그래프">');
+
+    var ticks = [0, maxV];
+    if (maxV >= 3) ticks = [0, Math.round(maxV / 2), maxV];
+    var seen = {};
+    ticks.forEach(function (v) {
+      if (seen[v]) return; seen[v] = true;
+      var y = padT + plotH - (v / maxV) * plotH;
+      p.push('<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="' + cGrid + '" stroke-width="1"/>');
+      p.push('<text x="' + (padL - 5) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" font-size="10.5" font-weight="600" fill="' + cLabel + '">' + v + '</text>');
+    });
+
+    var groupW = slot * 0.68;
+    var barW = Math.max(1.4, (groupW - 1) / 2);
+    for (var i = 0; i < buckets.length; i++) {
+      var b = buckets[i];
+      var x0 = padL + i * slot + (slot - groupW) / 2;
+      var hC = ((b.coughLikeCount || 0) / maxV) * plotH;
+      var hL = ((b.loudBurstCount || 0) / maxV) * plotH;
+      if (hC > 0) {
+        p.push('<rect x="' + x0.toFixed(1) + '" y="' + (padT + plotH - hC).toFixed(1) + '" width="' + barW.toFixed(2) + '" height="' + hC.toFixed(1) + '" rx="1.2" fill="' + cCough + '"/>');
+      }
+      if (hL > 0) {
+        p.push('<rect x="' + (x0 + barW + 1).toFixed(1) + '" y="' + (padT + plotH - hL).toFixed(1) + '" width="' + barW.toFixed(2) + '" height="' + hL.toFixed(1) + '" rx="1.2" fill="' + cLoud + '"/>');
+      }
+      var mins = i * 10;
+      if (i === 0 || mins % 60 === 0) {
+        var t = new Date((session.startAt || 0) + mins * 60000);
+        var lbl = S.pad2(t.getHours()) + ':' + S.pad2(t.getMinutes());
+        var lx = i === 0 ? padL : (padL + i * slot + slot / 2);
+        p.push('<text x="' + lx.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="' + (i === 0 ? 'start' : 'middle') + '" font-size="10.5" font-weight="600" fill="' + cLabel + '">' + lbl + '</text>');
+      }
+    }
+    p.push('<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="' + cBase + '" stroke-width="1"/>');
+    p.push('</svg>');
+    return p.join('');
+  }
+
+  /* ================== 렌더: 날짜 줄 ================== */
+  function renderDayStrip() {
+    var strip = el('dayStrip');
+    if (!strip) return;
+    var dates = threeDates();
+    strip.innerHTML = dates.map(function (nd, idx) {
+      var s = S.latestSessionFor(state, nd);
+      var cls = 'st-none', sub = '기록 없음';
+      if (s) {
+        var b = S.bucketsFor(state, s.id);
+        var t = S.totals(b);
+        if (s.status === 'INTERRUPTED') { cls = 'st-warn'; sub = '중단됨 · 기침 ' + t.cough; }
+        else if (s.interruptReason === 'MIC_DENIED') { cls = 'st-warn'; sub = '권한 거부'; }
+        else if (s.interruptReason === 'MANUAL') { cls = 'st-warn'; sub = '수동 체크'; }
+        else if (s.mode === 'DEMO') { cls = 'st-demo'; sub = '예시 · 기침 ' + t.cough; }
+        else { cls = 'st-ok'; sub = '기침 ' + t.cough + ' · 큰 소리 ' + t.loud; }
+      }
+      return '<button type="button" class="day-dot ' + cls + '" role="tab" data-night="' + nd + '" aria-selected="' + (nd === viewNight ? 'true' : 'false') + '" aria-controls="result">' +
+        '<span class="dd-top"><i aria-hidden="true"></i>' + dayTag(idx) + '</span>' +
+        '<span class="dd-date">' + shortDate(nd) + '</span>' +
+        '<span class="dd-sub">' + esc(sub) + '</span></button>';
+    }).join('');
+    strip.querySelectorAll('.day-dot').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        viewNight = btn.getAttribute('data-night');
+        renderAll();
+      });
+    });
+  }
+
+  /* ================== 렌더: 결과 카드 ================== */
+  function renderResult() {
+    var box = el('result');
+    if (!box) return;
+    var s = S.latestSessionFor(state, viewNight);
+    var idx = threeDates().indexOf(viewNight);
+    var tag = idx >= 0 ? dayTag(idx) : '';
+
+    if (!s) {
+      box.innerHTML = '<div class="res-empty"><b>' + esc(shortDate(viewNight)) + (tag ? ' (' + tag + ')' : '') + '</b> 기록이 아직 없어요.<br>' +
+        '위의 <b>오늘 밤 체크 시작</b>을 누르거나, 아래 <b>예시 3일 데이터 채우기</b>로 화면을 먼저 볼 수 있어요.</div>';
+      return;
+    }
+
+    var b = S.bucketsFor(state, s.id);
+    var t = S.totals(b);
+    var hasB = b.length > 0;
+    var st = statusChip(s);
+    var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
+    var range = (s.interruptReason === 'MIC_DENIED' || s.interruptReason === 'MANUAL')
+      ? '측정 없음'
+      : fmtHM(new Date(s.startAt)) + ' – ' + fmtHM(new Date(end));
+
+    var html = '';
+    html += '<div class="res-head"><div class="res-date"><b>' + esc(shortDate(s.nightDate)) + (tag ? ' (' + tag + ')' : '') + '</b>' +
+      '<span>' + range + ' · ' + durationText(s) + '</span></div>' +
+      '<div class="res-chips"><span class="chip ' + (s.mode === 'DEMO' ? 'demo' : 'plain') + '">' + modeLabel(s) + '</span>' +
+      '<span class="chip ' + st.cls + '">' + esc(st.text) + '</span></div></div>';
+
+    html += '<div class="res-tiles">' +
+      '<div class="tile cough"><span>기침 유사</span><b>' + (hasB ? t.cough : '—') + (hasB ? '<small>회</small>' : '') + '</b></div>' +
+      '<div class="tile loud"><span>큰 소리 구간</span><b>' + (hasB ? t.loud : '—') + (hasB ? '<small>회</small>' : '') + '</b></div>' +
+      '<div class="tile"><span>조용한 시간</span><b>' + (hasB && t.quietRatio != null ? Math.round(t.quietRatio * 100) + '<small>%</small>' : '—') + '</b></div>' +
+      '<div class="tile"><span>배경 소음</span><b>' + (s.noiseFloorDb != null ? s.noiseFloorDb.toFixed(1) + '<small>dB</small>' : '—') + '</b></div>' +
+      '</div>';
+
+    if (hasB) {
+      html += '<div class="chart-legend"><span><i class="c-cough"></i>기침 유사</span><span><i class="c-loud"></i>큰 소리 구간</span><span class="cl-note">10분 단위 횟수</span></div>' +
+        '<div class="chart-wrap">' + buildChart(s, b, 'dark') + '</div>';
+    }
+
+    var notes = [];
+    if (s.status === 'INTERRUPTED') notes.push({ alert: true, text: '측정 중단됨 (화면 잠금/종료 가능) — 중간에 브라우저가 닫히거나 화면이 꺼져 측정이 이어지지 못했어요. 그때까지 기록된 숫자만 보여드려요.' });
+    if (typeof s.hiddenGapsMs === 'number' && s.hiddenGapsMs >= 2000) notes.push({ text: '측정 중 화면이 꺼져 있던 시간이 약 ' + Math.round(s.hiddenGapsMs / 1000) + '초 있어요. 그 구간은 측정되지 않았어요.' });
+    if (s.interruptReason === 'MIC_DENIED') notes.push({ alert: true, text: '마이크 권한이 거부되어 소리 측정은 하지 않았어요. 아침 자가 체크만 남길 수 있어요.' });
+    if (s.interruptReason === 'MANUAL') notes.push({ text: '측정 없이 아침 자가 체크만 남긴 날이에요.' });
+    if (hasB) notes.push({ text: '소리 크기와 길이만 보는 단순 규칙 집계예요. 옆 사람·TV·반려동물·선풍기 소리가 함께 세어질 수 있어요.' });
+    notes.forEach(function (n) {
+      html += '<p class="res-note' + (n.alert ? ' alert' : '') + '">' + esc(n.text) + '</p>';
+    });
+
+    box.innerHTML = html;
+  }
+
+  /* ================== 렌더: 아침 자가 체크 ================== */
+  var TOGGLES = [
+    { key: 'dryMouth', label: '입마름' },
+    { key: 'chestDiscomfort', label: '가슴 답답함' },
+    { key: 'daytimeFatigue', label: '아침 피로감' },
+    { key: 'partnerNoticed', label: '동거인이 깸/뒤척임 목격' }
+  ];
+
+  function renderMorning() {
+    var target = el('morningTarget');
+    var body = el('morningBody');
+    if (!body) return;
+    var s = S.latestSessionFor(state, viewNight);
+    var idx = threeDates().indexOf(viewNight);
+    if (target) target.textContent = shortDate(viewNight) + (idx >= 0 ? ' (' + dayTag(idx) + ')' : '');
+
+    if (!s) {
+      body.innerHTML = '<div class="morn-empty">이 날은 측정 기록이 없어요. 측정을 시작하거나 예시 데이터를 채우면 아침 자가 체크를 남길 수 있어요.<br>' +
+        '<button type="button" class="btn-ghost" id="manualBtn2">측정 없이 이 날 아침 체크만 남기기</button></div>';
+      var mb2 = el('manualBtn2');
+      if (mb2) mb2.addEventListener('click', function () { createManualSession('MANUAL', viewNight); });
+      return;
+    }
+
+    var chk = S.checkFor(state, s.id) || { dryMouth: false, chestDiscomfort: false, daytimeFatigue: false, partnerNoticed: false, memo: '' };
+
+    var html = '<p class="morn-sub">어젯밤 소리 기록(' + esc(shortDate(s.nightDate)) + ')에 맞춰 4가지만 눌러 주세요. 하나도 없으면 그대로 저장해도 돼요.</p><div class="toggles">';
+    TOGGLES.forEach(function (t) {
+      var on = !!chk[t.key];
+      html += '<button type="button" class="toggle" data-key="' + t.key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="tg-box" aria-hidden="true">✓</span><span>' + esc(t.label) + '</span></button>';
+    });
+    html += '</div>';
+    html += '<div class="memo-row"><label for="memoInput">한 줄 메모 <span id="memoCount">' + (chk.memo ? chk.memo.length : 0) + '/100</span></label>' +
+      '<input id="memoInput" class="memo-input" type="text" maxlength="100" autocomplete="off" placeholder="예: 새벽에 한 번 깨어서 물을 마셨어요" value="' + esc(chk.memo || '') + '"></div>';
+    html += '<div class="morn-foot"><span class="morn-saved' + (S.checkFor(state, s.id) ? ' on' : '') + '" id="mornSaved">' +
+      (S.checkFor(state, s.id) ? '저장됨 ✓' : '아직 저장 안 됨') + '</span>' +
+      '<button type="button" class="btn-primary" id="morningSaveBtn">아침 체크 저장</button></div>';
+
+    body.innerHTML = html;
+
+    body.querySelectorAll('.toggle').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var cur = btn.getAttribute('aria-pressed') === 'true';
+        btn.setAttribute('aria-pressed', cur ? 'false' : 'true');
+        syncMorning();
+      });
+    });
+    var memo = el('memoInput');
+    if (memo) {
+      memo.addEventListener('input', function () {
+        var c = el('memoCount');
+        if (c) c.textContent = memo.value.length + '/100';
+        clearTimeout(memoDebounce);
+        memoDebounce = setTimeout(function () { syncMorning(); }, 350);
+      });
+    }
+    var saveBtn = el('morningSaveBtn');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        clearTimeout(memoDebounce);
+        syncMorning();
+        showToast('아침 자가 체크를 저장했어요.');
+      });
+    }
+  }
+
+  function syncMorning() {
+    var s = S.latestSessionFor(state, viewNight);
+    if (!s) return;
+    var patch = {};
+    document.querySelectorAll('#morningBody .toggle').forEach(function (b) {
+      patch[b.getAttribute('data-key')] = b.getAttribute('aria-pressed') === 'true';
+    });
+    var memo = el('memoInput');
+    if (memo) patch.memo = memo.value.slice(0, S.MEMO_MAX);
+    S.upsertCheck(state, s.id, patch);
+    S.save(state);
+    var lab = el('mornSaved');
+    if (lab) {
+      lab.classList.add('on');
+      lab.textContent = '저장됨 ✓ ' + fmtHM(new Date());
+    }
+    renderReport();
+  }
+
+  /* ================== 렌더: 1장 요약 ================== */
+  function chkCell(chk, key) {
+    var on = !!(chk && chk[key]);
+    return '<td class="' + (on ? 'on' : 'neg') + '">' + (on ? '☑' : '☐') + '</td>';
+  }
+
+  function renderReport() {
+    var sheet = el('reportSheet');
+    if (!sheet) return;
+    var dates = threeDates();
+    var now = new Date();
+    var rows = [];
+    var memos = [];
+    var charts = [];
+
+    dates.forEach(function (nd, idx) {
+      var lbl = shortDate(nd) + ' (' + dayTag(idx) + ')';
+      var s = S.latestSessionFor(state, nd);
+      if (!s) {
+        rows.push('<tr><td>' + lbl + '</td><td colspan="9" class="neg">기록 없음</td></tr>');
+        return;
+      }
+      var b = S.bucketsFor(state, s.id);
+      var t = S.totals(b);
+      var chk = S.checkFor(state, s.id);
+      var hasB = b.length > 0;
+      var noRec = (s.interruptReason === 'MIC_DENIED' || s.interruptReason === 'MANUAL');
+      var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
+      var timeTxt = noRec ? '—' : fmtHM(new Date(s.startAt)) + '–' + fmtHM(new Date(end));
+      var modeTxt = s.mode === 'DEMO' ? '예시' : '마이크';
+      var stTxt = statusShort(s);
+      var stCls = (s.status === 'INTERRUPTED' || s.interruptReason === 'MIC_DENIED') ? 'st-bad' : (s.mode === 'DEMO' || s.interruptReason === 'MANUAL') ? 'st-demo' : 'st-ok';
+
+      rows.push('<tr><td>' + lbl + '</td><td>' + timeTxt + '</td><td>' + modeTxt + '</td><td class="' + stCls + '">' + stTxt + '</td>' +
+        '<td class="num' + (hasB ? '' : ' neg') + '">' + (hasB ? t.cough + '회' : '—') + '</td>' +
+        '<td class="num' + (hasB ? '' : ' neg') + '">' + (hasB ? t.loud + '회' : '—') + '</td>' +
+        chkCell(chk, 'dryMouth') + chkCell(chk, 'chestDiscomfort') + chkCell(chk, 'daytimeFatigue') + chkCell(chk, 'partnerNoticed') +
+        '</tr>');
+
+      if (chk && chk.memo) memos.push('<li><b>' + shortDate(nd) + ' 메모</b> ' + esc(chk.memo) + '</li>');
+
+      if (hasB) {
+        charts.push('<div class="r-chart"><div class="r-chart-head"><b>' + lbl + '</b><span>' + timeTxt + ' · 기침 유사 ' + t.cough + '회 · 큰 소리 구간 ' + t.loud + '회 · ' + modeLabel(s) + '</span></div>' +
+          buildChart(s, b, 'light') + '</div>');
+      }
+    });
+
+    var out = '';
+    out += '<header class="r-head"><div><h3>진료 상담 참고용 1장 요약</h3><p class="r-sub">밤숨체크 · 가정용 참고 생활 기록</p></div>' +
+      '<div class="r-stamp">원본 음성 저장 0 B<br>서버 전송 0 B</div></header>';
+    out += '<p class="r-meta">기간 ' + dates[0] + ' ~ ' + dates[2] + ' (3일) · 출력 ' + S.toYmd(now) + ' ' + fmtHM(now) + ' · 이 기기 브라우저에만 저장된 기록</p>';
+    out += '<div class="r-sec-title">1. 3일 요약</div>';
+    out += '<div class="r-table-wrap"><table class="r-table"><thead><tr>' +
+      '<th>날짜</th><th>측정 시간</th><th>모드</th><th>상태</th><th>기침 유사</th><th>큰 소리 구간</th><th>입마름</th><th>가슴 답답함</th><th>아침 피로감</th><th>동거인</th>' +
+      '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+    if (memos.length) out += '<ul class="r-memos">' + memos.join('') + '</ul>';
+
+    out += '<div class="r-sec-title">2. 10분 단위 막대 그래프</div>';
+    if (charts.length) {
+      out += '<div class="r-legend"><span><i class="c-cough"></i>기침 유사 소리</span><span><i class="c-loud"></i>큰 소리 구간</span><span>(세로축: 10분당 횟수)</span></div>' + charts.join('');
+    } else {
+      out += '<p class="r-empty-note">아직 저장된 밤 기록이 없어요. 오늘 밤 측정을 시작하거나 예시 데이터를 채우면 여기에 그래프가 그려져요.</p>';
+    }
+
+    out += '<div class="r-sec-title">3. 읽는 방법 · 참고 사항</div>';
+    out += '<ul class="r-notes">' +
+      '<li>이 요약은 가정에서 남긴 생활 패턴 기록을 정리한 참고 자료예요. ‘기침 유사 소리’와 ‘큰 소리 구간’은 소리 크기와 길이만 보는 단순 규칙으로 센 횟수라, 옆 사람·TV·반려동물·선풍기 소리가 함께 세어질 수 있어요.</li>' +
+      '<li>웹 테스트 모드 기록은 화면을 켜 둔 동안에만 측정되고, 화면이 꺼지거나 브라우저가 닫히면 ‘측정 중단됨’으로 표시돼요.</li>' +
+      '<li>‘예시’로 표시된 날은 화면을 보기 위한 가상 데이터예요.</li>' +
+      '<li>아침 자가 체크의 ‘동거인’은 동거인이 깸/뒤척임 목격을 뜻해요.</li>' +
+      '</ul>';
+    out += '<p class="r-disc">본 자료는 가정용 참고 생활 기록이며, 의학적 판단과 진료는 반드시 의사에게 받으세요. 원본 음성은 저장하지 않습니다.</p>';
+
+    sheet.innerHTML = out;
+  }
+
+  function renderAll() {
+    renderDayStrip();
+    renderResult();
+    renderMorning();
+    renderReport();
+  }
+
+  /* ================== 예시 / 초기화 / 수동 ================== */
+  function onDemoClick() {
+    if (rec) return;
+    if (S.hasRealRecords(state)) {
+      var ok = global.confirm('이 기기에 실제 측정 기록이 있어요. 예시 데이터로 바꾸면 지금 기록은 사라져요. 계속할까요?');
+      if (!ok) return;
+    }
+    state = S.fillDemo(state, Date.now());
+    S.prune(state);
+    S.save(state);
+    viewNight = S.currentNightDate();
+    renderAll();
+    showToast('예시 3일 데이터를 채웠어요. 아래 날짜와 아침 체크를 마음껏 눌러 보세요.');
+  }
+
+  function onResetClick() {
+    if (rec) return;
+    var has = state.night_sessions.length > 0 || state.morning_checks.length > 0;
+    if (has && !global.confirm('이 기기의 밤 기록·아침 체크를 모두 지울까요? 되돌릴 수 없어요.')) return;
+    S.clearAll();
+    state = S.emptyState();
+    viewNight = S.currentNightDate();
+    var bn = el('betaNote'); if (bn) bn.value = '';
+    var cf = el('copyFallback'); if (cf) { cf.hidden = true; cf.value = ''; }
+    renderAll();
+    showToast('기록을 모두 지웠어요.');
+  }
+
+  function createManualSession(reason, nightDate) {
+    if (rec) return;
+    var now = Date.now();
+    var nd = nightDate || S.nightDateFor(now);
+    var existing = S.latestSessionFor(state, nd);
+    if (existing && existing.mode === 'DEMO') {
+      S.sessionsFor(state, nd).forEach(function (x) { if (x.mode === 'DEMO') S.deleteSession(state, x.id); });
+    }
+    var id = S.nextId(state);
+    state.night_sessions.push({
+      id: id, nightDate: nd, startAt: now, endAt: now, durationMin: 0,
+      status: 'COMPLETED', noiseFloorDb: null, interruptReason: reason || 'MANUAL', mode: 'MIC'
+    });
+    S.prune(state);
+    S.save(state);
+    viewNight = nd;
+    renderAll();
+    showToast('아침 자가 체크만 남길 수 있게 준비했어요. 4가지를 눌러 주세요.');
+    scrollToEl(el('morning'));
+  }
+
+  /* ================== 측정 시작 ================== */
+  function showMicMsg(text, withFallback) {
+    var box = el('micMsg');
+    if (!box) return;
+    box.textContent = text;
+    box.hidden = false;
+    var row = el('micFallbackRow');
+    if (row) row.hidden = !withFallback;
+  }
+  function hideMicMsg() {
+    var box = el('micMsg');
+    if (box) box.hidden = true;
+    var row = el('micFallbackRow');
+    if (row) row.hidden = true;
+  }
+
+  function handleMicFailure(reason) {
+    var msg, fb = true;
+    if (reason === 'denied') msg = '마이크 권한이 거부됐어요. 주소창의 자물쇠(또는 사이트 설정) → 마이크를 ‘허용’으로 바꾸고 다시 눌러 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.';
+    else if (reason === 'nodevice') msg = '마이크를 찾지 못했어요. 마이크가 있는 기기에서 다시 시도해 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.';
+    else if (reason === 'busy') { msg = '마이크가 다른 앱에서 쓰이고 있어요. 통화·녹음 앱을 닫고 다시 눌러 주세요.'; fb = false; }
+    else if (reason === 'insecure') { msg = '마이크는 https 주소에서만 쓸 수 있어요. https://marcus21-yun.github.io/bamsumcheck/ 로 열어 주세요.'; fb = false; }
+    else if (reason === 'unsupported') msg = '이 브라우저는 마이크 측정을 지원하지 않아요. 크롬·사파리 최신 버전에서 열어 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.';
+    else msg = '마이크를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.';
+    showMicMsg(msg, fb);
+  }
+
+  function onStartClick() {
+    if (rec) return;
+    hideMicMsg();
+    var btn = el('startBtn');
+    var sub = btn ? btn.querySelector('.bp-sub') : null;
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+      handleMicFailure('unsupported');
+      return;
+    }
+    if (btn) btn.disabled = true;
+    if (sub) sub.textContent = '마이크 권한을 기다리는 중…';
+
+    A.start({ onTick: onAudioTick, onEvent: onAudioEvent, onState: onAudioState }).then(function (res) {
+      if (btn) btn.disabled = false;
+      if (sub) sub.textContent = '마이크 권한을 묻고 어두운 야간 화면으로 바뀌어요';
+      if (!res || !res.ok) { handleMicFailure(res && res.reason); return; }
+      beginSession();
+    }).catch(function () {
+      if (btn) btn.disabled = false;
+      if (sub) sub.textContent = '마이크 권한을 묻고 어두운 야간 화면으로 바뀌어요';
+      handleMicFailure('error');
+    });
+  }
+
+  function beginSession() {
+    var now = Date.now();
+    var nd = S.nightDateFor(now);
+    /* 같은 날의 예시 세션은 실제 측정을 시작하면 정리한다 (실제 기록은 건드리지 않음) */
+    S.sessionsFor(state, nd).forEach(function (x) { if (x.mode === 'DEMO') S.deleteSession(state, x.id); });
+
+    var id = S.nextId(state);
+    var session = {
+      id: id, nightDate: nd, startAt: now, endAt: null, durationMin: 0,
+      status: 'RECORDING', noiseFloorDb: null, interruptReason: null, mode: 'MIC',
+      lastSeenAt: now, hiddenGapsMs: 0
+    };
+    state.night_sessions.push(session);
+    var b0 = { sessionId: id, bucketIndex: 0, coughLikeCount: 0, loudBurstCount: 0, quietRatio: 0 };
+    state.event_buckets_10m.push(b0);
+
+    rec = {
+      session: session,
+      buckets: [b0],
+      quietN: [0],
+      totalN: [0],
+      lastFloor: null,
+      wakeLock: null,
+      hiddenMs: 0,
+      hiddenAt: null,
+      persistTimer: null
+    };
+    wakeState = ('wakeLock' in navigator) ? 'pending' : 'unsupported';
+    S.save(state);
+
+    openBedside();
+    updateWakeUi();
+    requestWakeLock();
+
+    rec.persistTimer = setInterval(persistRecording, 2000);
+  }
+
+  function persistRecording() {
+    if (!rec) return;
+    var s = rec.session;
+    var now = Date.now();
+    s.lastSeenAt = now;
+    s.durationMin = Math.max(0, Math.round((now - s.startAt) / 60000));
+    s.hiddenGapsMs = rec.hiddenMs + (rec.hiddenAt ? Math.max(0, now - rec.hiddenAt) : 0);
+    s.noiseFloorDb = rec.lastFloor != null ? Math.round(rec.lastFloor * 10) / 10 : null;
+    state.event_buckets_10m = state.event_buckets_10m
+      .filter(function (b) { return String(b.sessionId) !== String(s.id); })
+      .concat(rec.buckets);
+    S.save(state);
+  }
+
+  /* ---------- 오디오 콜백 ---------- */
+  function ensureBucket(bi) {
+    while (rec.buckets.length <= bi) {
+      rec.buckets.push({ sessionId: rec.session.id, bucketIndex: rec.buckets.length, coughLikeCount: 0, loudBurstCount: 0, quietRatio: 0 });
+      rec.quietN.push(0);
+      rec.totalN.push(0);
+    }
+  }
+
+  function onAudioTick(stats) {
+    if (!rec) return;
+    var now = Date.now();
+    var elapsed = now - rec.session.startAt;
+    var bi = Math.floor(elapsed / 600000);
+    ensureBucket(bi);
+    if (stats.floor != null) rec.lastFloor = stats.floor;
+    if (stats.phase !== 'calibrating' && stats.delta != null && stats.audioState === 'running') {
+      rec.totalN[bi] += 1;
+      if (stats.quiet) rec.quietN[bi] += 1;
+      rec.buckets[bi].quietRatio = rec.totalN[bi] ? Math.round((rec.quietN[bi] / rec.totalN[bi]) * 1000) / 1000 : 0;
+    }
+    updateBedside(stats, elapsed, now);
+  }
+
+  function onAudioEvent(events, stats) {
+    if (!rec) return;
+    var bi = Math.floor((Date.now() - rec.session.startAt) / 600000);
+    ensureBucket(bi);
+    events.forEach(function (ev) {
+      if (ev.type === 'coughLike') rec.buckets[bi].coughLikeCount += 1;
+      else if (ev.type === 'loudBurst') rec.buckets[bi].loudBurstCount += 1;
+    });
+    persistRecording();
+    setText(el('bsCough'), String(stats.coughLike));
+    setText(el('bsLoud'), String(stats.loudBurst));
+  }
+
+  function onAudioState(st) {
+    var au = el('bsAudio');
+    if (!au) return;
+    if (st !== 'running') {
+      au.hidden = false;
+      setText(au, '마이크가 멈췄어요 — 화면을 켜 주세요. 그동안은 측정되지 않아요.');
+    } else {
+      au.hidden = true;
+    }
+  }
+
+  /* ---------- 야간 화면 ---------- */
+  function openBedside() {
+    var b = el('bedside');
+    if (!b) return;
+    b.hidden = false;
+    document.body.style.overflow = 'hidden';
+    var d = new Date();
+    setText(el('bsClock'), fmtHM(d));
+    setText(el('bsElapsed'), '00:00:00');
+    setText(el('bsCough'), '0');
+    setText(el('bsLoud'), '0');
+    setText(el('bsDelta'), '배경 소음 보정 중…');
+    setText(el('bsFloor'), '');
+    setText(el('bsCal'), '배경 소음 보정 중… (5초)');
+    var fill = el('bsMeterFill');
+    if (fill) { fill.__v = '0.00'; fill.style.transform = 'scaleX(0)'; fill.classList.remove('hot'); }
+    var au = el('bsAudio'); if (au) au.hidden = true;
+    var sb = el('stopBtn');
+    if (sb) { sb.disabled = false; try { sb.focus({ preventScroll: true }); } catch (e) { sb.focus(); } }
+  }
+
+  function closeBedside() {
+    var b = el('bedside');
+    if (b) b.hidden = true;
+    document.body.style.overflow = '';
+    var st = el('startBtn');
+    if (st) { try { st.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+  }
+
+  function updateBedside(stats, elapsed, now) {
+    var d = new Date(now);
+    setText(el('bsClock'), fmtHM(d));
+    var sec = Math.max(0, Math.floor(elapsed / 1000));
+    setText(el('bsElapsed'), S.pad2(Math.floor(sec / 3600)) + ':' + S.pad2(Math.floor((sec % 3600) / 60)) + ':' + S.pad2(sec % 60));
+
+    var fill = el('bsMeterFill');
+    if (stats.phase === 'calibrating' || stats.delta == null) {
+      setText(el('bsDelta'), '배경 소음 보정 중…');
+      setText(el('bsFloor'), '');
+      if (fill) { fill.style.transform = 'scaleX(0)'; fill.classList.remove('hot'); }
+      var rem = Math.max(0, Math.ceil((A.CFG.calibInitialMs - elapsed) / 1000));
+      setText(el('bsCal'), '배경 소음 보정 중… (' + rem + '초)');
+    } else {
+      var delta = stats.delta;
+      if (fill) {
+        var sv = clamp(delta / 24, 0, 1).toFixed(2);
+        if (fill.__v !== sv) {
+          fill.__v = sv;
+          fill.style.transform = 'scaleX(' + sv + ')';
+          fill.classList.toggle('hot', delta >= 15);
+        }
+      }
+      setText(el('bsDelta'), '배경 대비 ' + (delta >= 0 ? '+' : '') + delta.toFixed(0) + ' dB');
+      setText(el('bsFloor'), '배경 ' + stats.floor.toFixed(1) + ' dB');
+      if (stats.phase === 'refining') setText(el('bsCal'), '배경 소음 ' + stats.floor.toFixed(1) + ' dB · 첫 5분 동안 자동 조정 중');
+      else setText(el('bsCal'), '배경 소음 ' + stats.floor.toFixed(1) + ' dB · 보정 완료');
+    }
+    setText(el('bsCough'), String(stats.coughLike));
+    setText(el('bsLoud'), String(stats.loudBurst));
+
+    var au = el('bsAudio');
+    if (au) {
+      if (stats.audioState !== 'running') {
+        au.hidden = false;
+        setText(au, '마이크가 멈췄어요 — 화면을 켜 주세요. 그동안은 측정되지 않아요.');
+      } else {
+        au.hidden = true;
+      }
+    }
+  }
+
+  /* ---------- 화면 켜짐 유지 (Screen Wake Lock) ---------- */
+  function wakeText() {
+    if (wakeState === 'held') return '화면 켜짐 유지 중';
+    if (wakeState === 'unsupported') return '미지원 시 화면 유지 필요';
+    if (wakeState === 'denied') return '화면 유지 요청 거부됨 — 화면을 켜 둔 채 유지 필요';
+    if (wakeState === 'released') return '화면 유지 풀림 — 화면을 켜 둔 채 유지 필요';
+    if (wakeState === 'pending') return '화면 켜짐 유지 요청 중…';
+    return '';
+  }
+
+  function updateWakeUi() {
+    var node = el('bsWake');
+    if (!node) return;
+    var txt = wakeText();
+    setText(node, txt);
+    node.className = 'bs-wake' + (wakeState === 'unsupported' || wakeState === 'pending' ? ' warn' : (wakeState === 'denied' || wakeState === 'released' ? ' bad' : ''));
+  }
+
+  function requestWakeLock() {
+    if (!rec) return;
+    if (!('wakeLock' in navigator)) { wakeState = 'unsupported'; updateWakeUi(); return; }
+    if (document.visibilityState !== 'visible') return;
+    wakeState = 'pending';
+    updateWakeUi();
+    navigator.wakeLock.request('screen').then(function (wl) {
+      if (!rec) { try { wl.release(); } catch (e) { /* noop */ } return; }
+      rec.wakeLock = wl;
+      wakeState = 'held';
+      updateWakeUi();
+      wl.addEventListener('release', function () {
+        if (rec && rec.wakeLock === wl) {
+          rec.wakeLock = null;
+          if (wakeState === 'held') {
+            wakeState = 'released';
+            updateWakeUi();
+            if (document.visibilityState === 'visible') setTimeout(requestWakeLock, 300);
+          }
+        }
+      });
+    }).catch(function () {
+      if (rec && wakeState !== 'held') { wakeState = 'denied'; updateWakeUi(); }
+    });
+  }
+
+  function releaseWakeLock(r) {
+    if (r && r.wakeLock) {
+      try { r.wakeLock.release(); } catch (e) { /* noop */ }
+      r.wakeLock = null;
+    }
+    wakeState = 'idle';
+  }
+
+  /* ---------- 아침 종료 ---------- */
+  function stopNight() {
+    if (!rec) return;
+    var r = rec;
+    rec = null;
+    clearInterval(r.persistTimer);
+    A.stop();
+    releaseWakeLock(r);
+
+    var endAt = Date.now();
+    var s = r.session;
+    s.endAt = endAt;
+    s.status = 'COMPLETED';
+    s.interruptReason = 'USER_STOP';
+    s.durationMin = Math.max(0, Math.round((endAt - s.startAt) / 60000));
+    s.hiddenGapsMs = r.hiddenMs + (r.hiddenAt ? Math.max(0, endAt - r.hiddenAt) : 0);
+    s.noiseFloorDb = r.lastFloor != null ? Math.round(r.lastFloor * 10) / 10 : null;
+    state.event_buckets_10m = state.event_buckets_10m
+      .filter(function (b) { return String(b.sessionId) !== String(s.id); })
+      .concat(r.buckets);
+    S.prune(state);
+    S.save(state);
+
+    closeBedside();
+    viewNight = s.nightDate;
+    renderAll();
+    showToast('오늘 밤 기록을 저장했어요. 아침 자가 체크를 남겨 보세요.');
+    scrollToEl(el('morning'));
+  }
+
+  /* ================== 베타 테스트 요약 복사 ================== */
+  function betaNoteValue() {
+    var n = el('betaNote');
+    return n ? String(n.value || '').trim() : '';
+  }
+
+  function buildBetaText() {
+    var L = [];
+    var dates = threeDates();
+    var s = S.latestSessionFor(state, viewNight) || S.latestSession(state);
+    L.push('[밤숨체크 베타 테스트 요약]');
+    if (s) {
+      var b = S.bucketsFor(state, s.id);
+      var t = S.totals(b);
+      var chk = S.checkFor(state, s.id);
+      var noRec = (s.interruptReason === 'MIC_DENIED' || s.interruptReason === 'MANUAL');
+      var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
+      var tag = dayTagForDate(s.nightDate);
+      L.push('날짜: ' + s.nightDate + (tag ? ' (' + tag + ')' : ''));
+      L.push('측정 시간: ' + (noRec ? '측정 없음' : fmtHM(new Date(s.startAt)) + ' ~ ' + fmtHM(new Date(end)) + ' (' + durationText(s) + ')'));
+      L.push('모드: ' + (s.mode === 'DEMO' ? '예시 데이터 (DEMO)' : '마이크 측정 (MIC · 화면 켜 둔 상태)'));
+      L.push('중단 여부: ' + statusBeta(s));
+      L.push('기침 유사 총계: ' + (b.length ? t.cough + '회' : '—') + ' / 큰 소리 구간 총계: ' + (b.length ? t.loud + '회' : '—'));
+      if (s.noiseFloorDb != null) L.push('배경 소음: ' + s.noiseFloorDb.toFixed(1) + ' dB');
+      L.push('아침 체크: 입마름 ' + (chk && chk.dryMouth ? 'O' : 'X') + ' · 가슴 답답함 ' + (chk && chk.chestDiscomfort ? 'O' : 'X') +
+        ' · 아침 피로감 ' + (chk && chk.daytimeFatigue ? 'O' : 'X') + ' · 동거인 목격 ' + (chk && chk.partnerNoticed ? 'O' : 'X'));
+      L.push('메모: ' + ((chk && chk.memo) ? chk.memo : '(없음)'));
+    } else {
+      L.push('측정 시간: 아직 기록 없음');
+    }
+    L.push('오탐 체감 자리: ' + (betaNoteValue() || '(옆 사람·선풍기·TV 때문에 잘못 잡힌 시간대를 적어 주세요)'));
+    L.push('최근 3일: ' + dates.map(function (nd) {
+      var x = S.latestSessionFor(state, nd);
+      if (!x) return shortDate(nd) + ' 기록 없음';
+      var tx = S.totals(S.bucketsFor(state, x.id));
+      var tagTxt = x.mode === 'DEMO' ? '(예시)' : x.status === 'INTERRUPTED' ? '(중단됨)' : x.interruptReason === 'MIC_DENIED' ? '(권한 거부)' : x.interruptReason === 'MANUAL' ? '(수동)' : '';
+      return shortDate(nd) + ' 기침 유사 ' + tx.cough + '·큰 소리 ' + tx.loud + tagTxt;
+    }).join(' / '));
+    L.push('원본 음성 저장 0 B · 서버 전송 0 B');
+    return L.join('\n');
+  }
+
+  function copyBetaSummary() {
+    var text = buildBetaText();
+    var fb = el('copyFallback');
+    function ok() {
+      if (fb) fb.hidden = true;
+      showToast('베타 테스트 요약을 복사했어요 — 카톡·메일·설문에 붙여 넣어 주세요.');
+    }
+    function legacy() {
+      if (!fb) { showToast('복사가 막혀 있어요. 화면의 요약을 길게 눌러 복사해 주세요.'); return; }
+      fb.hidden = false;
+      fb.value = text;
+      var done = false;
+      try {
+        fb.focus();
+        fb.select();
+        fb.setSelectionRange(0, text.length);
+        done = document.execCommand('copy');
+      } catch (e) { done = false; }
+      if (done) ok();
+      else {
+        showToast('자동 복사가 막혀 있어요. 아래 칸의 글을 길게 눌러 복사해 주세요.');
+        scrollToEl(fb);
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok).catch(legacy);
+    } else {
+      legacy();
+    }
+  }
+
+  /* ================== 오프라인 [? 도와줘] ================== */
+  var FAQS = [
+    {
+      id: 'perm', chip: '마이크 권한 허용법',
+      keys: ['권한', '마이크', '허용', '차단', 'permission', '안떠', '안떠요'],
+      a: '‘오늘 밤 체크 시작’을 누르면 브라우저가 마이크 권한을 물어요. ‘허용’을 누르면 돼요. 실수로 ‘차단’했다면 주소창 왼쪽의 자물쇠·설정 아이콘 → 사이트 설정 → 마이크를 ‘허용’으로 바꾸고 새로고침해 주세요. 아이폰 사파리는 설정 앱 → Safari → 마이크에서도 확인할 수 있어요. 권한을 허용하지 않아도 ‘아침 자가 체크’만 따로 남길 수 있어요.'
+    },
+    {
+      id: 'wake', chip: '화면 꺼짐·화면 유지 안내',
+      keys: ['화면', '꺼짐', '꺼져', '꺼지', '잠금', '켜짐', '충전', '배터리', '웨이크', 'wake', '절전', '밝기'],
+      a: '웹 주소에서는 화면이 꺼지거나 다른 앱으로 가면 마이크 측정이 멈춰요(브라우저 보안 정책). 그래서 ‘오늘 밤 체크 시작’을 누르면 화면 켜짐 유지를 요청하고, 가능한 기기에서는 화면이 꺼지지 않게 어두운 야간 화면으로 바뀌어요. 충전기를 꽂고 화면을 켜 둔 채 두세요. 잠금화면에서 밤새 측정하는 기능은 추후 안드로이드 앱에서 지원할 예정이에요.'
+    },
+    {
+      id: 'zero', chip: '원본 음성 0 B 원리',
+      keys: ['원본', '0 b', '0b', '녹음', '음성', '전송', '서버', '파일', '0바이트', '저장'],
+      a: '마이크 소리는 기기 안에서만 ‘얼마나 큰 소리인지(음량)’와 ‘얼마나 길게 이어지는지’, ‘얼마나 잦게 떨리는지’ 같은 숫자로 바뀌어요. 녹음 파일은 만들지 않고, 소리 데이터는 메모리에서 바로 버려요. 기록으로 남는 건 10분마다의 횟수와 비율뿐이고, 어디로도 보내지 않아요(서버 전송 0 B).'
+    },
+    {
+      id: 'false', chip: '선풍기·옆 사람 오탐 안내',
+      keys: ['선풍기', '오탐', '옆 사람', '옆사람', '티비', 'tv', '반려', '에어컨', '소음', '잘못', '코고'],
+      a: '이 도구는 소리 크기와 길이만 보는 단순 규칙이라, 선풍기·에어컨·TV·반려동물·옆 사람의 기침이나 뒤척임 소리도 ‘기침 유사 소리’나 ‘큰 소리 구간’으로 함께 세어질 수 있어요. 시작 후 5초 동안 배경 소음을 보정하고 첫 5분 동안 계속 맞춰 가지만, 완벽하지 않아요. 실제와 다른 부분은 ‘베타 테스트 요약 복사’의 오탐 체감 메모에 적어 주세요.'
+    },
+    {
+      id: 'pdf', chip: '3일 누적·PDF 저장법',
+      keys: ['3일 누적', '3일', '누적', 'pdf', '저장법', '인쇄', '출력', '프린트', 'a4', '요약'],
+      a: '기록은 이 브라우저에만 최근 3일(D-2 · D-1 · 오늘) 저장돼요. ‘진료 상담 참고용 1장 요약’에서 ‘1장 A4 PDF로 인쇄·저장’을 누르고 인쇄 창에서 ‘PDF로 저장’을 고르면 A4 1장으로 저장돼요. 같은 요약을 글로 복사하려면 ‘베타 테스트 요약 복사’를 누르세요.'
+    },
+    {
+      id: 'beta', chip: '베타 한계·정식 앱 안내',
+      keys: ['베타', '한계', '앱', '안드로이드', '정식', 'apk', '언제', '출시', '백그라운드'],
+      a: '지금은 웹 베타 테스트예요. 화면을 켜 둔 동안만 측정되고, 브라우저를 닫거나 화면이 꺼지면 기록이 끊겨 ‘측정 중단됨’으로 표시돼요. 잠금화면 백그라운드 측정, 충전할 때 알림으로 시작하기, 더 정확한 소리 구분은 추후 안드로이드 앱에서 지원할 예정이에요. 이 도구는 가정용 참고 도구이며 의학적 판단을 대신하지 않아요.'
+    }
+  ];
+
+  var EMERGENCY_KEYS = [
+    '숨안쉬어짐', '숨안쉬어', '숨을안쉬', '숨이안쉬', '숨못쉬', '숨을못', '숨멈춤', '숨멈춰', '숨을멈',
+    '가슴통증', '가슴이아프', '가슴아파', '가슴이아', '실신', '응급', '119', '호흡곤란', '입술파래', '파래짐',
+    '의식', '쓰러', '청색'
+  ];
+
+  function normText(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ''); }
+
+  function isEmergency(q) {
+    var n = normText(q);
+    if (!n) return false;
+    for (var i = 0; i < EMERGENCY_KEYS.length; i++) {
+      if (n.indexOf(EMERGENCY_KEYS[i]) >= 0) return true;
+    }
+    return false;
+  }
+
+  function findFaq(q) {
+    var n = normText(q);
+    var best = null, bestLen = 0;
+    FAQS.forEach(function (f) {
+      f.keys.forEach(function (k) {
+        var kk = normText(k);
+        if (kk && n.indexOf(kk) >= 0 && kk.length > bestLen) { best = f; bestLen = kk.length; }
+      });
+    });
+    return best;
+  }
+
+  function clearFaqActive() {
+    document.querySelectorAll('#faqChips .faq-chip').forEach(function (b) { b.classList.remove('active'); });
+  }
+
+  function showFaqAnswer(f) {
+    var em = el('faqEmergency'), ans = el('faqAnswer');
+    if (em) em.hidden = true;
+    if (!ans) return;
+    ans.innerHTML = '<h3>' + esc(f.chip) + '</h3><p>' + esc(f.a) + '</p>';
+    ans.hidden = false;
+    clearFaqActive();
+    var chip = document.querySelector('#faqChips .faq-chip[data-faq="' + f.id + '"]');
+    if (chip) chip.classList.add('active');
+  }
+
+  function showEmergency() {
+    var em = el('faqEmergency'), ans = el('faqAnswer');
+    if (ans) { ans.hidden = true; ans.innerHTML = ''; }
+    if (em) em.hidden = false;
+    clearFaqActive();
+  }
+
+  function buildFaqChips() {
+    var box = el('faqChips');
+    if (!box) return;
+    box.innerHTML = FAQS.map(function (f) {
+      return '<button type="button" class="faq-chip" data-faq="' + f.id + '">' + esc(f.chip) + '</button>';
+    }).join('');
+    box.querySelectorAll('.faq-chip').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var f = null;
+        FAQS.forEach(function (x) { if (x.id === btn.getAttribute('data-faq')) f = x; });
+        if (f) showFaqAnswer(f);
+      });
+    });
+  }
+
+  function onFaqInput() {
+    var q = el('faqSearch') ? el('faqSearch').value : '';
+    var em = el('faqEmergency'), ans = el('faqAnswer');
+    if (!q.trim()) {
+      if (em) em.hidden = true;
+      if (ans) { ans.hidden = true; ans.innerHTML = ''; }
+      clearFaqActive();
+      return;
+    }
+    /* 응급 키워드를 항상 먼저 본다 */
+    if (isEmergency(q)) { showEmergency(); return; }
+    if (q.trim().length < 2) return;
+    var f = findFaq(q);
+    if (f) { showFaqAnswer(f); return; }
+    if (em) em.hidden = true;
+    if (ans) {
+      ans.innerHTML = '<h3>찾는 답을 못 찾았어요</h3><p>아래 6개 항목 중에서 골라 보세요. 지금 응급 증상이 있다면 망설이지 말고 119에 연락해 주세요.</p>';
+      ans.hidden = false;
+    }
+    clearFaqActive();
+  }
+
+  function openFaq() {
+    var d = el('faqDialog');
+    if (!d) return;
+    var s = el('faqSearch');
+    if (s) s.value = '';
+    var em = el('faqEmergency'); if (em) em.hidden = true;
+    var ans = el('faqAnswer'); if (ans) { ans.hidden = true; ans.innerHTML = ''; }
+    clearFaqActive();
+    if (typeof d.showModal === 'function') {
+      if (!d.open) d.showModal();
+    } else {
+      d.setAttribute('open', '');
+    }
+    var cl = el('faqClose');
+    if (cl) { try { cl.focus({ preventScroll: true }); } catch (e) { cl.focus(); } }
+  }
+
+  function closeFaq() {
+    var d = el('faqDialog');
+    if (!d) return;
+    if (typeof d.close === 'function' && d.open) d.close();
+    else d.removeAttribute('open');
+    var fab = el('faqFab');
+    if (fab) { try { fab.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+  }
+
+  /* ================== 이벤트 연결 ================== */
+  function bindStaticEvents() {
+    var startBtn = el('startBtn');
+    if (startBtn) startBtn.addEventListener('click', onStartClick);
+    var stopBtn = el('stopBtn');
+    if (stopBtn) stopBtn.addEventListener('click', stopNight);
+    var demoBtn = el('demoBtn');
+    if (demoBtn) demoBtn.addEventListener('click', onDemoClick);
+    var resetBtn = el('resetBtn');
+    if (resetBtn) resetBtn.addEventListener('click', onResetClick);
+    var manualBtn = el('manualBtn');
+    if (manualBtn) manualBtn.addEventListener('click', function () { hideMicMsg(); createManualSession('MIC_DENIED'); });
+    var pdfBtn = el('pdfBtn');
+    if (pdfBtn) pdfBtn.addEventListener('click', function () { global.print(); });
+    var copyBtn = el('copyBtn');
+    if (copyBtn) copyBtn.addEventListener('click', copyBetaSummary);
+
+    var fab = el('faqFab');
+    if (fab) fab.addEventListener('click', openFaq);
+    var fclose = el('faqClose');
+    if (fclose) fclose.addEventListener('click', closeFaq);
+    var fdlg = el('faqDialog');
+    if (fdlg) {
+      fdlg.addEventListener('click', function (e) { if (e.target === fdlg) closeFaq(); });
+      fdlg.addEventListener('cancel', function (e) { e.preventDefault(); closeFaq(); });
+      fdlg.addEventListener('keydown', function (e) { if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); closeFaq(); } });
+    }
+    var fsearch = el('faqSearch');
+    if (fsearch) fsearch.addEventListener('input', onFaqInput);
+    var furgent = el('faqUrgent');
+    if (furgent) furgent.addEventListener('click', function () {
+      var s = el('faqSearch'); if (s) s.value = '';
+      showEmergency();
+    });
+    buildFaqChips();
+
+    document.addEventListener('visibilitychange', function () {
+      if (!rec) return;
+      if (document.visibilityState === 'hidden') {
+        rec.hiddenAt = Date.now();
+        persistRecording();
+      } else {
+        if (rec.hiddenAt) {
+          var gap = Date.now() - rec.hiddenAt;
+          if (gap > 1500) {
+            rec.hiddenMs += gap;
+            if (!rec.hiddenGapsNoted) rec.hiddenGapsNoted = true;
+          }
+          rec.hiddenAt = null;
+          persistRecording();
+        }
+        if (wakeState !== 'held' && wakeState !== 'unsupported') requestWakeLock();
+      }
+    });
+    global.addEventListener('pagehide', function () { if (rec) persistRecording(); });
+    global.addEventListener('beforeunload', function () { if (rec) persistRecording(); });
+  }
+
+  /* ================== 시작 ================== */
+  function init() {
+    state = S.load();
+    var recovered = recoverInterrupted();
+    viewNight = S.currentNightDate();
+    if (!S.latestSessionFor(state, viewNight)) {
+      var latest = S.latestSession(state);
+      if (latest) viewNight = latest.nightDate;
+    }
+    bindStaticEvents();
+    renderAll();
+    if (recovered) {
+      showToast("지난 측정이 중간에 끊겨 '측정 중단됨'으로 저장했어요.");
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+
+  /* 테스트에서 들여다보기 위한 최소 공개 (읽기 전용 목적) */
+  global.BamApp = {
+    getState: function () { return state; },
+    getViewNight: function () { return viewNight; },
+    isRecording: function () { return !!rec; },
+    buildBetaText: buildBetaText,
+    isEmergency: isEmergency,
+    findFaq: findFaq
+  };
+})(window);
