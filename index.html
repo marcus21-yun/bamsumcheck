@@ -17,7 +17,7 @@
 <meta property="og:title" content="밤숨체크 — 오늘 밤 체크">
 <meta property="og:description" content="원본 음성 저장 0 B. 화면 켜 둔 채 밤 소리를 숫자로만 세어 3일 생활 패턴 기록과 진료 상담 참고용 1장 요약을 만들어요.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/app.css?v=20261231d">
+<link rel="stylesheet" href="css/app.css?v=20261231e">
 </head>
 <body>
 
@@ -36,32 +36,73 @@
       </span>
       <span class="brand-name">밤숨체크</span>
     </a>
-    <a class="session-chip" href="#infoSec" aria-label="기기 전용, 로그인 없음. 저장 방식 안내로 이동">기기 전용 · 로그인 없음</a>
+    <div class="top-chips">
+      <a class="session-chip idle-chip" href="#infoSec" aria-label="기기 전용, 로그인 없음. 저장 방식 안내로 이동">기기 전용 · 로그인 없음</a>
+      <span class="meas-chip rec-chip"><i class="bs-dot" aria-hidden="true"></i><span id="bsBrandText">밤숨체크 · 측정 중</span></span>
+      <span class="bs-zero rec-chip" id="bsZero">원본 음성 0 B</span>
+    </div>
   </div>
 </header>
 
 <main id="top" class="page">
 
-  <!-- 1. 오늘 밤 시작 — 화면 중앙에 잠자기 아이콘 버튼 하나만 -->
-  <section class="hero stage" aria-label="오늘 밤 체크 시작">
+  <!-- 1. 오늘 밤 — 단일 고정 뼈대(대기 ↔ 측정 중 같은 좌표). 상태는 body.is-recording 클래스로만 바뀐다 -->
+  <section class="hero stage" id="scaffold" aria-label="오늘 밤 체크 시작">
     <h1 id="heroTitle" class="sr-only">밤숨체크 — 오늘 밤 체크</h1>
-    <button type="button" id="startBtn" class="sleep-btn" aria-label="오늘 밤 체크 시작">
-      <svg class="sleep-ring" id="homeRing" viewBox="0 0 280 280" aria-hidden="true" focusable="false">
+
+    <div id="ring" class="ring-wrap">
+      <svg class="sleep-ring" id="homeRing" viewBox="0 0 168 168" aria-hidden="true" focusable="false">
         <defs>
           <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stop-color="#5EEAD4"/>
             <stop offset="1" stop-color="#818CF8"/>
           </linearGradient>
         </defs>
-        <circle class="ring-track" cx="140" cy="140" r="122"/>
+        <circle class="ring-track" cx="84" cy="84" r="72"/>
         <g id="ringTicks"></g>
-        <circle class="ring-arc" id="homeRingArc" cx="140" cy="140" r="122" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0" transform="rotate(-90 140 140)"/>
+        <circle class="ring-arc" id="homeRingArc" cx="84" cy="84" r="72" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0" transform="rotate(-90 84 84)"/>
+        <g id="bsRingDots"></g>
       </svg>
-      <span class="sleep-disc" aria-hidden="true"><svg viewBox="0 0 96 96"><use href="#sleepMoon"/></svg></span>
-      <span class="sleep-btn-text" id="startBtnText" aria-hidden="true">시작</span>
-      <span class="sr-only">오늘 밤 체크 시작</span>
-    </button>
+      <button type="button" id="startBtn" class="sleep-btn" aria-label="오늘 밤 체크 시작">
+        <span class="sleep-disc" aria-hidden="true">
+          <span class="disc-idle">
+            <svg viewBox="0 0 96 96"><use href="#sleepMoon"/></svg>
+            <span class="sleep-btn-text" id="startBtnText">시작</span>
+          </span>
+          <span class="disc-live">
+            <span class="disc-k" id="bsRingK">남은 권장 수면</span>
+            <b class="disc-remain" id="bsRemain">08:00:00</b>
+            <span class="disc-stop" id="stopBtn"><i class="bs-stop-ic" aria-hidden="true"></i><span id="stopBtnLabel">종료</span></span>
+            <span class="disc-target" id="bsTargetLabel">권장 수면 8시간</span>
+          </span>
+        </span>
+        <span class="sr-only">오늘 밤 체크 시작</span>
+      </button>
+    </div>
+
+    <!-- 정중앙 원 바로 아래 얇은 고정 영역: 대기 때도 같은 높이를 비워 둔다(내용만 교체) -->
+    <div id="scopeBar" class="scope-bar">
+      <div class="scope-counters" aria-label="소리 감지 횟수">
+        <div class="scope-count cough"><i class="sc-dot" aria-hidden="true"></i><span class="sc-k">기침 유사</span><b id="bsCough">—</b><small>회</small></div>
+        <div class="scope-count loud"><i class="sc-dot" aria-hidden="true"></i><span class="sc-k">큰 소리</span><b id="bsLoud">—</b><small>회</small></div>
+      </div>
+      <div class="bs-meter" aria-hidden="true"><div class="bs-meter-track"><div class="bs-meter-fill" id="bsMeterFill"></div></div></div>
+      <div class="scope-ledger"><span id="bsDelta">배경 대비 — dB</span><span id="bsFloor">배경 — dB</span></div>
+      <div class="scope-cal"><span id="bsCal">배경 소음 — dB · 대기 중 · 민감도 보통</span></div>
+      <div class="scope-meta"><span class="sm-k">경과</span><b id="bsElapsed">00:00:00</b><span class="sm-sep">·</span><span id="bsClock">--:--</span></div>
+      <div class="scope-wake"><span id="bsWake"></span></div>
+    </div>
+
+    <div id="bsStartBanner" class="bs-start-banner" role="status" aria-live="polite" hidden>밤숨체크 시작합니다</div>
     <div id="stageHint" class="stage-hint" role="status" aria-live="polite" hidden></div>
+    <div id="bsAudio" class="bs-audio" role="status" hidden></div>
+    <div id="bsAlert" class="bs-alert" role="alert" hidden>
+      <p id="bsAlertMsg" class="bs-alert-msg"></p>
+      <div class="bs-alert-actions">
+        <button type="button" class="bs-restart" id="bsRestartBtn">다시 시작</button>
+        <button type="button" class="bs-alert-close" id="bsAlertClose">닫기 — 기록 보기</button>
+      </div>
+    </div>
     <div id="recoverAlert" class="recover-alert" role="alert" hidden>
       <p id="recoverAlertMsg" class="ra-msg"></p>
       <div class="ra-actions">
@@ -70,6 +111,10 @@
       </div>
     </div>
   </section>
+
+  <!-- 정보·설정: 대기 중에는 아래로 스크롤하는 본문, 측정 중에는 하단 [정보]·[설정]으로 여는 드로어(측정 유지) -->
+  <div id="drawer" class="drawer">
+    <div class="drawer-bar rec-only" role="status"><span class="drawer-dot" aria-hidden="true"></span><span>측정은 계속돼요 · 아래 ‘측정’을 누르면 측정 화면으로 돌아가요</span></div>
 
   <!-- 아래로 스크롤하면 나오는 정보·설정 (로그인 없음 · 기기 전용) -->
   <section class="below-fold" id="infoSec" tabindex="-1" aria-label="소개와 안내">
@@ -235,6 +280,7 @@
     </div>
     <p class="settings-note">테스트 모드는 마이크 없이 어두운 야간 화면만 확인해요. 소리는 세지 않아요.</p>
   </section>
+  </div><!-- /drawer -->
 
 </main>
 
@@ -247,7 +293,7 @@
   <div class="quick-dock-inner">
     <button type="button" class="dock-btn is-active" id="dockStart" aria-current="true">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="currentColor" stroke="none"/></svg>
-      <span>시작</span>
+      <span id="dockStartLabel">시작</span>
     </button>
     <button type="button" class="dock-btn" id="dockInfo">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><rect x="7" y="11" width="3" height="5" rx=".6"/><rect x="12" y="8" width="3" height="8" rx=".6"/><rect x="17" y="13" width="3" height="3" rx=".6"/></svg>
@@ -307,76 +353,9 @@
   </div>
 </div>
 
-<!-- 야간 측정 화면 (저전력 다크) -->
-<div id="bedside" class="bedside" role="dialog" aria-modal="true" aria-label="야간 측정 화면" hidden>
-  <div class="bs-top">
-    <span class="bs-brand"><i class="bs-dot" aria-hidden="true"></i><span id="bsBrandText">밤숨체크 · 측정 중</span></span>
-    <span class="bs-zero" id="bsZero">원본 음성 0 B</span>
-  </div>
-
-  <div class="bs-main">
-    <div id="bsStartBanner" class="bs-start-banner" role="status" aria-live="polite" hidden>밤숨체크 시작합니다</div>
-    <div class="bs-ring-wrap" id="bsRingWrap">
-      <svg class="bs-ring" viewBox="0 0 168 168" aria-hidden="true" focusable="false">
-        <circle class="bs-ring-track" cx="84" cy="84" r="72"/>
-        <g id="bsRingTicks"></g>
-        <circle class="bs-ring-arc" id="bsRingArc" cx="84" cy="84" r="72" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0" transform="rotate(-90 84 84)"/>
-        <g id="bsRingDots"></g>
-      </svg>
-      <div class="bs-ring-center">
-        <span class="bs-ring-k" id="bsRingK">남은 권장 수면</span>
-        <b id="bsRemain">08:00:00</b>
-        <span class="bs-ring-target" id="bsTargetLabel">권장 수면 8시간</span>
-      </div>
-    </div>
-    <div class="bs-ring-legend" aria-label="소리 감지 표시">
-      <span class="brl-k">소리 감지</span>
-      <span class="brl-chip"><i class="brl-dot cough" aria-hidden="true"></i>기침 유사</span>
-      <span class="brl-chip"><i class="brl-dot loud" aria-hidden="true"></i>큰 소리</span>
-    </div>
-    <div class="bs-clock" id="bsClock" aria-hidden="true">23:00</div>
-    <div class="bs-elapsed"><span class="bs-k">경과 시간</span><b id="bsElapsed">00:00:00</b></div>
-
-    <div class="bs-meter" aria-hidden="true">
-      <div class="bs-meter-track"><div class="bs-meter-fill" id="bsMeterFill"></div></div>
-      <div class="bs-meter-row"><span id="bsDelta">배경 소음 보정 중…</span><span id="bsFloor"></span></div>
-    </div>
-    <div class="bs-cal" id="bsCal">배경 소음 보정 중… (5초)</div>
-
-    <div class="bs-counts">
-      <div class="bs-count">
-        <span>기침 유사</span>
-        <b id="bsCough">0</b>
-        <small>회</small>
-      </div>
-      <div class="bs-count loud">
-        <span>큰 소리</span>
-        <b id="bsLoud">0</b>
-        <small>회</small>
-      </div>
-    </div>
-
-    <div class="bs-wake" id="bsWake">화면 켜짐 유지 상태 확인 중…</div>
-    <div class="bs-audio" id="bsAudio" hidden></div>
-    <p class="bs-hint">기침을 해 보면 <b>기침 유사</b> 숫자가 바로 올라가요. 화면을 끄거나 다른 앱으로 가면 측정이 멈춰요.</p>
-  </div>
-
-  <div id="bsAlert" class="bs-alert" role="alert" hidden>
-    <p id="bsAlertMsg" class="bs-alert-msg"></p>
-    <div class="bs-alert-actions">
-      <button type="button" class="bs-restart" id="bsRestartBtn">다시 시작</button>
-      <button type="button" class="bs-alert-close" id="bsAlertClose">닫기 — 기록 보기</button>
-    </div>
-  </div>
-
-  <div id="dimOverlay" class="dim-overlay" aria-hidden="true"></div>
-  <div id="dimIndicator" class="dim-ind" role="status" aria-live="polite" hidden>초저조도 켜짐 · 화면 탭 시 잠깐 밝게</div>
-
-  <button type="button" id="stopBtn" class="bs-stop" aria-label="밤숨체크 종료">
-    <span class="bs-stop-ic" aria-hidden="true"></span>
-    <span class="bs-stop-label" id="stopBtnLabel">종료</span>
-  </button>
-</div>
+<!-- 야간 초저조도 디밍: 전체 오버레이 톤만 어둡게 (좌표·크기·레이아웃 무변경, 클릭 통과) -->
+<div id="dimOverlay" class="dim-overlay" aria-hidden="true"></div>
+<div id="dimIndicator" class="dim-ind" role="status" aria-live="polite" hidden>초저조도 켜짐 · 화면 탭 시 잠깐 밝게</div>
 
 <!-- 왼쪽 세로 배터리 게이지 (잔량은 기기가 알려 줄 때만 · 예상 소모는 추정치) -->
 <aside id="batteryGauge" class="batt-gauge" aria-label="배터리 예상 소모량">
@@ -387,6 +366,7 @@
   <div class="batt-info">
     <b class="batt-pct" id="battPct">배터리 확인 중…</b>
     <span class="batt-eta" id="battEta"></span>
+    <span class="batt-eta" id="battEta2"></span>
   </div>
 </aside>
 
@@ -405,8 +385,8 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/store.js?v=20261231d"></script>
-<script src="js/detector.js?v=20261231d"></script>
-<script src="js/app.js?v=20261231d"></script>
+<script src="js/store.js?v=20261231e"></script>
+<script src="js/detector.js?v=20261231e"></script>
+<script src="js/app.js?v=20261231e"></script>
 </body>
 </html>

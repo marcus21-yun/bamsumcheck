@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """밤숨체크 감지 임계값(절대 음량 하한 + 민감도 3단) 시뮬레이션 검증
-- 정적 스캔: 금지어 0 · MediaRecorder 0 · 외부 src/href 0 · 개인 이메일 0 · CNAME 유지 · ?v=20261231d
+- 정적 스캔: 금지어 0 · MediaRecorder 0 · 외부 src/href 0 · 개인 이메일 0 · CNAME 유지 · ?v=20261231e
 - 순수 규칙 엔진 시뮬레이션 (수정 전 규칙 고정 복사본 vs 수정 후 엔진, 같은 합성 프레임 스트림)
   · 시나리오 A: -77.1 dB 매우 조용한 방 + -60~-55 dB 숨소리/뒤척임 20회 → 기침 유사 0~1회
   · 시나리오 B: 같은 방 + -35~-25 dB 기침 스파이크 5회(150~400ms) → 5회 감지
@@ -58,7 +58,7 @@ for rel in FILES:
     check(not mails, f"개인 이메일 하드코딩 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
 html = (ROOT / "index.html").read_text(encoding="utf-8")
-for asset in ["css/app.css?v=20261231d", "js/store.js?v=20261231d", "js/detector.js?v=20261231d", "js/app.js?v=20261231d"]:
+for asset in ["css/app.css?v=20261231e", "js/store.js?v=20261231e", "js/detector.js?v=20261231e", "js/app.js?v=20261231e"]:
     check(asset in html, f"cache-bust {asset}")
 
 
@@ -378,7 +378,7 @@ with sync_playwright() as p:
     pg.goto(base, wait_until="load")
     pg.wait_for_timeout(300)
     pg.click("#startBtn")
-    pg.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+    pg.wait_for_selector("body.is-recording", timeout=6000)
     try:
         pg.wait_for_function("() => BamApp.getRingMarkers().length >= 1", timeout=14000)
     except Exception:

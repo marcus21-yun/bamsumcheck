@@ -27,6 +27,8 @@ FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료
 FILES = ["index.html", "css/app.css", "js/store.js", "js/detector.js", "js/app.js", "manifest.webmanifest"]
 
 report = {"errors": [], "checks": {}}
+def rec_on(page):
+    return page.evaluate("() => document.body.classList.contains('is-recording')")
 def check(cond, msg):
     report["checks"][msg] = bool(cond)
     if not cond:
@@ -51,7 +53,7 @@ for rel in FILES:
     check("MediaRecorder" not in t, f"MediaRecorder 0: {rel}")
     check(not re.search(r"(?:src|href)\s*=\s*[\"']https?://", t), f"external src/href 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
-check('?v=20261231d' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20261231d")
+check('?v=20261231e' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20261231e")
 for rel in FILES:
     t = (ROOT / rel).read_text(encoding="utf-8")
     mails = [m for m in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", t) if m != "example@gmail.com"]
@@ -116,7 +118,7 @@ with sync_playwright() as p:
     check(cb["x"] > bb["x"] + bb["width"] and abs(cb["y"] + cb["height"]/2 - (bb["y"] + bb["height"]/2)) < 3, "상단 좌측 제목 · 우측 칩 한 줄")
     check(page.locator("#stageSub").bounding_box()["y"] > vp["height"], "캡션/안내는 첫 화면 아래(하단 정보 영역)")
     vis_in_stage = page.evaluate("() => Array.from(document.querySelectorAll('.hero.stage > *')).filter(e => e.offsetParent !== null && !e.classList.contains('sr-only') && !e.hidden).map(e => e.id || e.className)")
-    check(vis_in_stage == ["startBtn"], f"중앙 영역 눈에 보이는 요소는 버튼 하나만: {vis_in_stage}")
+    check(vis_in_stage == ["ring", "scopeBar"], f"중앙 영역 눈에 보이는 요소는 원형+카운터 자리표시 2개(단일 고정 뼈대): {vis_in_stage}")
     check(page.locator(".hero.stage .sleep-btn").count() == 1, "홈 첫 화면 버튼 하나만")
     sw = page.evaluate("() => ({dw: document.documentElement.scrollWidth, iw: window.innerWidth})")
     check(sw["dw"] <= sw["iw"], "홈 가로 넘침 0")
@@ -191,7 +193,7 @@ with sync_playwright() as p:
     ctx, page, errs = new_ctx(b2, init_script=init)
     page.goto(base + "?start=1", wait_until="load"); page.wait_for_timeout(800)
     check(page.locator("#micSheet").is_visible(), "?start=1 자동 시작 막히면 화면 안쪽 복구 시트 표시")
-    check(page.locator("#bedside").is_hidden(), "?start=1 아직 야간 화면 아님")
+    check(not rec_on(page), "?start=1 아직 야간 화면 아님")
     check(page.locator("#quickDock").is_visible(), "?start=1 첫 화면에 하단 메뉴 존재")
     shbox = page.locator("#micSheet .mic-sheet-card").bounding_box()
     check(in_vp(shbox, vp), "복구 시트가 화면 안쪽(스크롤 아래 아님)")
@@ -202,7 +204,7 @@ with sync_playwright() as p:
         check(page.locator(sel).is_visible() and in_vp(b1, vp) and b1["height"] >= 44, f"복구 시트 버튼 {label} 화면 안 + 44px+")
     page.screenshot(path=str(OUT / "local-oneclick-start-param.png"))
     page.click("#micRetryBtn"); page.wait_for_timeout(1000)
-    check(page.locator("#bedside").is_visible(), "복구 시트 '다시 시도' → 야간 측정 화면 진입")
+    check(rec_on(page), "복구 시트 '다시 시도' → 야간 측정 화면 진입")
     check(page.evaluate("() => window.BamApp.isRecording()") is True, "측정 시작됨(rec)")
     check(page.locator("#micSheet").is_hidden(), "성공 후 복구 시트 숨김")
     ctx.close()
@@ -210,7 +212,7 @@ with sync_playwright() as p:
     # ---- C. /?start=1, 권한 허용 + 가짜 마이크 → 누르지 않아도 자동 시작 ----
     ctx, page, errs = new_ctx(b2, perms=["microphone"])
     page.goto(base + "?start=1", wait_until="load"); page.wait_for_timeout(1800)
-    check(page.locator("#bedside").is_visible(), "?start=1 자동 시작 → 야간 화면 바로")
+    check(rec_on(page), "?start=1 자동 시작 → 야간 화면 바로")
     check(page.evaluate("() => window.BamApp.isRecording()") is True, "자동 시작 측정 중")
     check(page.locator("#micSheet").is_hidden(), "자동 시작 뒤 복구 시트 숨김")
     ctx.close()
@@ -226,7 +228,7 @@ with sync_playwright() as p:
     check(page.locator("#micSheet").is_visible(), "권한 거부 → 복구 시트 즉시 표시")
     check(page.locator("#micFallbackRow").is_visible(), "권한 거부 대체 버튼 표시")
     page.click("#micTestBtn"); page.wait_for_timeout(600)
-    check(page.locator("#bedside").is_visible() and page.evaluate("() => BamApp.isRecording()") is True, "테스트 모드 → 야간 화면 열림")
+    check(rec_on(page) and page.evaluate("() => BamApp.isRecording()") is True, "테스트 모드 → 야간 화면 열림")
     check("화면 테스트" in page.inner_text("#bsBrandText"), "테스트 모드 상단 배지")
     check("마이크 없음" in page.inner_text("#bsZero"), "테스트 모드 원본 음성 배지 대신 정직 표시")
     check(page.inner_text("#bsCough") == "—" and page.inner_text("#bsLoud") == "—", "테스트 모드 가짜 횟수 없음(—)")
@@ -236,7 +238,7 @@ with sync_playwright() as p:
     rem1 = page.inner_text("#bsRemain")
     check(rem1 < rem0, f"테스트 모드 권장 수면 링 줄어듦: {rem0} → {rem1}")
     page.click("#stopBtn"); page.wait_for_timeout(600)
-    check(page.locator("#bedside").is_hidden(), "테스트 모드 종료 → 야간 화면 닫힘")
+    check(not rec_on(page), "테스트 모드 종료 → 야간 화면 닫힘")
     check(page.locator("#briefBox").is_visible() and in_vp(page.locator("#briefBox").bounding_box(), vp), "종료 브리핑 상자 화면 안 표시")
     btxt = page.inner_text("#briefText")
     check("밤숨체크를 종료합니다" in btxt and "화면 테스트" in btxt and "원본 음성은 저장하지 않았어요" in btxt, f"테스트 모드 브리핑 문구: {btxt!r}")
@@ -250,7 +252,7 @@ with sync_playwright() as p:
     check(page.locator("#briefBox").is_hidden(), "브리핑 닫기")
     page.click("#dockSettings"); page.wait_for_timeout(800)
     page.click("#settingsTestBtn"); page.wait_for_timeout(400)
-    check(page.locator("#bedside").is_visible(), "설정 탭 테스트 모드 버튼도 동작")
+    check(rec_on(page), "설정 탭 테스트 모드 버튼도 동작")
     page.click("#stopBtn"); page.wait_for_timeout(400)
     page.click("#briefCloseBtn")
     ext = [u for u in errs["requests"] if not u.startswith(base) and not u.startswith("data:")]
@@ -293,24 +295,24 @@ with sync_playwright() as p:
     page.click("#startBtn"); page.wait_for_timeout(120)
     check("is-starting" in (page.locator("#startBtn").get_attribute("class") or ""), "마이크 시작 중 즉시 .is-starting 애니메이션")
     check(page.locator("#stageHint").is_visible() and "밤숨체크 시작합니다" in page.inner_text("#stageHint"), "마이크 시작 중 즉시 '밤숨체크 시작합니다' 문구")
-    page.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+    page.wait_for_selector("body.is-recording", timeout=6000)
     page.wait_for_timeout(300)
     check(page.locator("#bsStartBanner").is_visible() and page.inner_text("#bsStartBanner") == "밤숨체크 시작합니다", "야간 화면 상단 '밤숨체크 시작합니다' 안내")
     check(page.locator("#toast").is_visible() and "밤숨체크 시작합니다" in page.inner_text("#toast"), "시작 토스트 표시")
     check(page.inner_text("#stopBtnLabel") == "종료", "야간 화면 원형 버튼 라벨 '종료'")
     check(page.inner_text("#bsTargetLabel") == "권장 수면 8시간", "기본 권장 수면 8시간 표시")
-    check(page.locator(".bs-ring-legend .brl-chip").count() == 2, "야간 화면 소리 감지 2칩 범례")
+    check(page.locator(".scope-count").count() == 2 and page.locator(".scope-count.cough .sc-dot").count() == 1 and page.locator(".scope-count.loud .sc-dot").count() == 1, "측정 중 카운터 2칸(기침 유사 노랑 · 큰 소리 분홍)")
     remA = page.inner_text("#bsRemain")
     check(remA.startswith("07:5"), f"카운트다운 시작 표시: {remA}")
-    dashA = page.evaluate("() => document.getElementById('bsRingArc').style.strokeDashoffset")
+    dashA = page.evaluate("() => document.getElementById('homeRingArc').style.strokeDashoffset")
     page.wait_for_timeout(1800)
     remB = page.inner_text("#bsRemain")
-    dashB = page.evaluate("() => document.getElementById('bsRingArc').style.strokeDashoffset")
+    dashB = page.evaluate("() => document.getElementById('homeRingArc').style.strokeDashoffset")
     check(remB < remA, f"권장 수면 링 실시간 카운트다운: {remA} → {remB}")
     check(dashB != dashA and float(dashB) > 0, f"SVG 링 stroke-dashoffset 감소: {dashA} → {dashB}")
     page.screenshot(path=str(OUT / "local-click-bedside.png"))
     page.click("#stopBtn"); page.wait_for_timeout(500)
-    check(page.locator("#bedside").is_hidden(), "종료 버튼 → 야간 화면 닫힘")
+    check(not rec_on(page), "종료 버튼 → 야간 화면 닫힘")
     check(not page.evaluate("() => BamApp.isRecording()"), "종료 후 측정 중지")
     check(page.locator("#briefBox").is_visible() and in_vp(page.locator("#briefBox").bounding_box(), vp), "종료 브리핑 상자 화면 안")
     bt = page.inner_text("#briefText")
@@ -320,7 +322,8 @@ with sync_playwright() as p:
     page.click("#briefReplayBtn"); page.wait_for_timeout(150)
     page.click("#briefCloseBtn"); page.wait_for_timeout(150)
     check(page.locator("#briefBox").is_hidden(), "브리핑 닫기")
-    check(page.inner_text("#startBtnText") == "시작" and page.inner_text("#stopBtnLabel") == "종료", "시작/종료 라벨 기본값")
+    lbl = page.evaluate("() => ({start: document.getElementById('startBtnText').textContent, stop: document.getElementById('stopBtnLabel').textContent})")
+    check(lbl["start"] == "시작" and lbl["stop"] == "종료", f"시작/종료 라벨 기본값: {lbl}")
     st4 = page.evaluate("() => JSON.parse(localStorage.getItem('bamsum.web.v1'))")
     s4 = st4["night_sessions"][-1]
     check(s4["status"] == "COMPLETED" and s4["interruptReason"] == "USER_STOP" and s4["mode"] == "MIC", "마이크 세션 정상 종료 저장")
@@ -351,7 +354,7 @@ with sync_playwright() as p:
     """
     ctx, page, errs = new_ctx(b2, init_script=synth, perms=["microphone"])
     page.goto(base, wait_until="load"); page.wait_for_timeout(300)
-    page.click("#startBtn"); page.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+    page.click("#startBtn"); page.wait_for_selector("body.is-recording", timeout=6000)
     try:
         page.wait_for_function("() => BamApp.getRingMarkers().length >= 2", timeout=16000)
     except Exception:
@@ -381,7 +384,7 @@ with sync_playwright() as p:
     check("멈춤 시각:" in beta and "사유: 마이크 연결 끊김" in beta, f"베타 요약에 멈춤 시각·사유 포함: {beta[:220]!r}")
     # 종료 버튼 → 중단 세션 브리핑 (시각·사유 포함)
     page.click("#stopBtn"); page.wait_for_timeout(400)
-    check(page.locator("#bedside").is_hidden(), "중단 뒤 종료 버튼 → 야간 화면 닫힘")
+    check(not rec_on(page), "중단 뒤 종료 버튼 → 야간 화면 닫힘")
     btxt2 = page.inner_text("#briefText")
     check("에 측정이 멈췄어요 (사유: 마이크 연결 끊김)" in btxt2 and "밤숨체크를 종료합니다" in btxt2, f"중단 세션 종료 브리핑에 시각·사유 포함: {btxt2!r}")
     page.click("#briefCloseBtn")
@@ -391,7 +394,7 @@ with sync_playwright() as p:
     # ---- H. 새로고침으로 끊긴 RECORDING 복구 → 첫 화면 알림 카드 + 다시 시작 ----------------
     ctx, page, errs = new_ctx(b2, perms=["microphone"])
     page.goto(base, wait_until="load"); page.wait_for_timeout(300)
-    page.click("#startBtn"); page.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+    page.click("#startBtn"); page.wait_for_selector("body.is-recording", timeout=6000)
     page.wait_for_timeout(1200)
     page.reload(wait_until="load"); page.wait_for_timeout(500)
     check(page.locator("#recoverAlert").is_visible() and in_vp(page.locator("#recoverAlert").bounding_box(), vp), "재열기 복구 알림 카드 화면 안 표시")
@@ -402,7 +405,7 @@ with sync_playwright() as p:
     s6 = [x for x in st6["night_sessions"] if x["status"] == "INTERRUPTED"][-1]
     check(s6["interruptReason"] == "PAGE_CLOSED" and isinstance(s6.get("interruptedAt"), (int, float)), "복구 세션 interruptedAt 저장")
     page.click("#recoverRestartBtn"); page.wait_for_timeout(1200)
-    check(page.locator("#bedside").is_visible() and page.evaluate("() => BamApp.isRecording()") is True, "복구 알림 다시 시작 → 새 세션 시작")
+    check(rec_on(page) and page.evaluate("() => BamApp.isRecording()") is True, "복구 알림 다시 시작 → 새 세션 시작")
     ctx.close()
 
     # ---- I. 왼쪽 배터리 바 · 초저조도 디밍 · 종료 요약 메일 ----
@@ -435,26 +438,26 @@ with sync_playwright() as p:
     check(page.evaluate("() => localStorage.getItem('bamsum.dimLevel')") == "어둡게", "초저조도 강도 저장")
     page.click('.dim-pill[data-dimlevel="최저"]'); page.wait_for_timeout(150)
     page.click("#dockStart"); page.wait_for_timeout(800)
-    page.click("#startBtn"); page.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+    page.click("#startBtn"); page.wait_for_selector("body.is-recording", timeout=6000)
     page.wait_for_timeout(1200)
     bd = page.evaluate("""() => {
-      const bd = document.getElementById('bedside');
-      const ring = document.getElementById('bsRingWrap').getBoundingClientRect();
+      const bd = document.body;
+      const ring = document.getElementById('ring').getBoundingClientRect();
       const g = document.getElementById('batteryGauge').getBoundingClientRect();
       return { cls: bd.className, bg: getComputedStyle(bd).backgroundColor, op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity),
                ind: document.getElementById('dimIndicator').innerText, indHidden: document.getElementById('dimIndicator').hidden,
                overlap: !(g.right <= ring.x || ring.right <= g.left || g.bottom <= ring.y || ring.bottom <= g.top), ringX: ring.x, gRight: g.right };
     }""")
     report["bedside_dim"] = bd
-    check("is-dim" in bd["cls"] and bd["bg"] == "rgb(0, 0, 0)", f"초저조도 시작 → OLED #000: {bd['bg']}")
+    check("dim-active" in bd["cls"] and bd["bg"] == "rgb(0, 0, 0)", f"초저조도 시작 → OLED #000: {bd['bg']}")
     check(abs(bd["op"] - 0.65) < 0.03, f"최저 오버레이 0.65: {bd['op']}")
     check((not bd["indHidden"]) and "초저조도 켜짐" in bd["ind"], "초저조도 표시 문구")
     check(not bd["overlap"], f"배터리 바 ↔ 원형 링 겹침 0: right={bd['gRight']} ringX={bd['ringX']}")
     page.screenshot(path=str(OUT / "local-battery-dim-bedside.png"))
-    page.mouse.click(195, 430); page.wait_for_timeout(1000)
-    check(page.evaluate("() => document.getElementById('bedside').classList.contains('is-lifted') && parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity) < 0.05"), "화면 탭 → 잠깐 밝게")
+    page.mouse.click(195, 705); page.wait_for_timeout(1000)
+    check(page.evaluate("() => document.body.classList.contains('dim-lifted') && parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity) < 0.05"), "화면 탭 → 잠깐 밝게")
     page.click("#stopBtn"); page.wait_for_timeout(700)
-    check(page.locator("#bedside").is_hidden() and page.locator("#briefBox").is_visible(), "딤 상태 종료 첫 탭으로 바로 종료 · 브리핑")
+    check(not rec_on(page) and page.locator("#briefBox").is_visible(), "딤 상태 종료 첫 탭으로 바로 종료 · 브리핑")
     bm = page.evaluate("""() => { const a = document.getElementById('briefMailBtn'); return { text: a.innerText.trim(), href: a.getAttribute('href') }; }""")
     report["brief_mail"] = {"text": bm["text"], "href_head": bm["href"][:60]}
     check("📧 요약 메일 보내기" in bm["text"], "종료 브리핑 요약 메일 버튼")

@@ -360,13 +360,13 @@ def run():
 
         # 실제 마이크 모드 시작
         page2.click("#startBtn")
-        page2.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        page2.wait_for_selector("body.is-recording", timeout=6000)
         page2.wait_for_timeout(1200)
-        mm["bedside_visible"] = page2.is_visible("#bedside")
+        mm["bedside_visible"] = page2.evaluate("() => document.body.classList.contains('is-recording')")
         mm["bedside_zero"] = page2.inner_text(".bs-zero")
         mm["bedside_wake"] = page2.inner_text("#bsWake")
         mm["bedside_cal_start"] = page2.inner_text("#bsCal")
-        mm["bedside_overlay_covers"] = page2.evaluate("() => { const r = document.getElementById('bedside').getBoundingClientRect(); return {w: r.width, h: r.height, iw: innerWidth, ih: innerHeight}; }")
+        mm["bedside_overlay_covers"] = page2.evaluate("() => { const r = document.getElementById('ring').getBoundingClientRect(); return {w: r.width, h: r.height, iw: innerWidth, ih: innerHeight, rec: document.body.classList.contains('is-recording')}; }")
         check(mm["bedside_visible"], "야간 측정 화면 표시")
         check("원본 음성 0 B" in mm["bedside_zero"], "야간 화면 원본 음성 0 B 배지")
         check(any(k in mm["bedside_wake"] for k in ["화면 켜짐 유지 중", "미지원 시 화면 유지 필요", "화면 유지 요청 거부됨", "화면 켜짐 유지 요청 중"]), "Wake Lock 상태 문구")
@@ -391,7 +391,7 @@ def run():
         # 아침 종료
         page2.click("#stopBtn")
         page2.wait_for_timeout(600)
-        mm["bedside_hidden_after_stop"] = not page2.is_visible("#bedside")
+        mm["bedside_hidden_after_stop"] = not page2.evaluate("() => document.body.classList.contains('is-recording')")
         st2 = read_store(page2)
         done = [s for s in st2["night_sessions"] if s["status"] == "COMPLETED"]
         mm["stopped_session"] = done[-1] if done else None
@@ -405,7 +405,7 @@ def run():
 
         # 중단(INTERRUPTED) 복구: 시작 → 새로고침
         page2.click("#startBtn")
-        page2.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        page2.wait_for_selector("body.is-recording", timeout=6000)
         page2.wait_for_timeout(1600)
         page2.reload(wait_until="load")
         page2.wait_for_timeout(500)
@@ -554,14 +554,14 @@ def run():
         check(gh["right"] <= gh["disc"]["x"], f"홈 중앙 아이콘과 배터리 바 겹침 없음: {gh['right']} <= {gh['disc']['x']}")
 
         pageE.click("#startBtn")
-        pageE.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        pageE.wait_for_selector("body.is-recording", timeout=6000)
         pageE.wait_for_timeout(1200)
         e["bedside_dim"] = pageE.evaluate("""() => {
-          const bd = document.getElementById('bedside');
-          const ring = document.getElementById('bsRingWrap').getBoundingClientRect();
+          const bd = document.body;
+          const ring = document.getElementById('ring').getBoundingClientRect();
           const g = document.getElementById('batteryGauge').getBoundingClientRect();
           const ov = document.getElementById('dimOverlay');
-          const arc = document.getElementById('bsRingArc');
+          const arc = document.getElementById('homeRingArc');
           const ind = document.getElementById('dimIndicator');
           return {
             cls: bd.className, bg: getComputedStyle(bd).backgroundColor,
@@ -574,7 +574,7 @@ def run():
           };
         }""")
         d = e["bedside_dim"]
-        check("is-dim" in d["cls"], "최저 시작 → 야간 화면 is-dim")
+        check("dim-active" in d["cls"], "최저 시작 → 야간 화면 dim-active(초저조도)")
         check(d["bg"] == "rgb(0, 0, 0)", f"초저조도 배경 순검정 #000000: {d['bg']}")
         check(abs(d["ovOpacity"] - 0.65) < 0.03, f"최저 딤 오버레이 opacity 0.65: {d['ovOpacity']}")
         check(d["ovPE"] == "none", "딤 오버레이는 클릭을 막지 않음(pointer-events:none)")
@@ -585,14 +585,14 @@ def run():
         pageE.screenshot(path=str(OUT / "local-dim-bedside.png"))
 
         # 화면 한 번 탭 → 4초 동안 잠깐 밝게 → 다시 어둡게
-        pageE.mouse.click(195, 430)
+        pageE.mouse.click(195, 705)
         pageE.wait_for_timeout(1000)
-        tl = pageE.evaluate("() => ({ lifted: document.getElementById('bedside').classList.contains('is-lifted'), op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity), ind: document.getElementById('dimIndicator').innerText })")
+        tl = pageE.evaluate("() => ({ lifted: document.body.classList.contains('dim-lifted'), op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity), ind: document.getElementById('dimIndicator').innerText })")
         e["lifted"] = tl
         check(tl["lifted"] and tl["op"] < 0.05, f"화면 탭 → 딤 오버레이 잠깐 풀림: op={tl['op']}")
         check("잠깐 밝게" in tl["ind"], f"밝게 보는 중 표시: {tl['ind']!r}")
         pageE.wait_for_timeout(4400)
-        back = pageE.evaluate("() => ({ lifted: document.getElementById('bedside').classList.contains('is-lifted'), op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity), ind: document.getElementById('dimIndicator').innerText })")
+        back = pageE.evaluate("() => ({ lifted: document.body.classList.contains('dim-lifted'), op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity), ind: document.getElementById('dimIndicator').innerText })")
         e["relifted"] = back
         check((not back["lifted"]) and abs(back["op"] - 0.65) < 0.05, f"4초 뒤 다시 어둡게: op={back['op']}")
         check("초저조도 켜짐" in back["ind"], "4초 뒤 표시 문구 복귀")
@@ -600,12 +600,12 @@ def run():
         # 딤 상태에서 종료 버튼 첫 탭 → 바로 종료
         pageE.click("#stopBtn")
         pageE.wait_for_timeout(700)
-        e["stopped"] = pageE.evaluate("() => ({ hidden: document.getElementById('bedside').hidden, rec: BamApp.isRecording(), brief: !document.getElementById('briefBox').hidden })")
+        e["stopped"] = pageE.evaluate("() => ({ hidden: !document.body.classList.contains('is-recording'), rec: BamApp.isRecording(), brief: !document.getElementById('briefBox').hidden })")
         check(e["stopped"]["hidden"] and not e["stopped"]["rec"] and e["stopped"]["brief"], "딤 상태에서 종료 첫 탭으로 바로 종료")
         stE = read_store(pageE)
         sE = stE["night_sessions"][-1]
         check(sE["status"] == "COMPLETED" and sE["interruptReason"] == "USER_STOP", "딤 상태 종료 세션 COMPLETED 저장")
-        check(not pageE.locator("#bedside").is_visible() or pageE.evaluate("() => !document.getElementById('bedside').classList.contains('is-dim')"), "종료 후 딤 클래스 해제")
+        check(pageE.evaluate("() => !document.body.classList.contains('dim-active') && !document.body.classList.contains('is-recording')"), "종료 후 딤 클래스 해제")
         pageE.wait_for_timeout(1200)
         e["gauge_after_scroll"] = pageE.evaluate("() => ({ op: parseFloat(getComputedStyle(document.getElementById('batteryGauge')).opacity), y: window.scrollY })")
         check(e["gauge_after_scroll"]["op"] < 0.1, f"홈 스크롤 후 배터리 바는 본문 위에 겹치지 않고 숨음: opacity={e['gauge_after_scroll']['op']}")
@@ -709,16 +709,16 @@ def run():
         check("잔량 50%" in ch["text"] and "충전 중" in ch["text"], f"충전 중 표시: {ch['text']!r}")
         check(ch["fill"] == "50%" and (not ch["boltHidden"]) and ch["chargingCls"], "충전 중: 채움 50% + 번개 표시")
         pageF.click("#startBtn")
-        pageF.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        pageF.wait_for_selector("body.is-recording", timeout=6000)
         pageF.wait_for_timeout(900)
         e["dim_off"] = pageF.evaluate("""() => ({
-          cls: document.getElementById('bedside').className, bg: getComputedStyle(document.getElementById('bedside')).backgroundColor,
+          cls: document.body.className, bg: getComputedStyle(document.body).backgroundColor,
           op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity), indHidden: document.getElementById('dimIndicator').hidden,
           toggle: BamApp.getDimMode()
         })""")
         do = e["dim_off"]
         check(do["toggle"] is False, "초저조도 끔으로 시작")
-        check("is-dim" not in do["cls"] and do["bg"] != "rgb(0, 0, 0)" and do["op"] < 0.05 and do["indHidden"], f"초저조도 끔 → 딤 미적용: bg={do['bg']} op={do['op']}")
+        check("dim-active" not in do["cls"] and do["bg"] != "rgb(0, 0, 0)" and do["op"] < 0.05 and do["indHidden"], f"초저조도 끔 → 딤 미적용: bg={do['bg']} op={do['op']}")
         pageF.click("#stopBtn")
         pageF.wait_for_timeout(400)
         ctxF.close()
@@ -754,7 +754,7 @@ def run():
         pageW.reload(wait_until="load")
         pageW.wait_for_timeout(400)
         pageW.click("#startBtn")
-        pageW.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        pageW.wait_for_selector("body.is-recording", timeout=6000)
         pageW.wait_for_timeout(700)
         pageW.click("#stopBtn")
         pageW.wait_for_timeout(900)
@@ -788,7 +788,7 @@ def run():
         pageH.reload(wait_until="load")
         pageH.wait_for_timeout(400)
         pageH.click("#startBtn")
-        pageH.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        pageH.wait_for_selector("body.is-recording", timeout=6000)
         pageH.wait_for_timeout(600)
         pageH.click("#stopBtn")
         pageH.wait_for_timeout(700)
