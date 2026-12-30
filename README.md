@@ -14,10 +14,12 @@
    - `navigator.wakeLock.request('screen')`으로 **화면 켜짐 유지**를 요청하고, 어두운 저전력 야간 화면으로 바뀝니다. 화면이 다시 보일 때 자동으로 다시 요청해요.
    - 야간 화면: 경과 시간, 작은 시계, 실시간 배경 대비 dB 막대, `원본 음성 0 B` 배지, `기침 유사`·`큰 소리` 실시간 숫자, 화면 켜짐 유지 상태, `아침 종료` 버튼.
    - 권한이 거부되면 1줄 안내와 **측정 없이 아침 자가 체크만 남기기** 대체 경로를 보여 줍니다.
-2. **단순 규칙 집계 (`work/bamsumcheck-android-mvp/SPEC.md` 1차 휴리스틱)**
+2. **단순 규칙 집계 (`work/bamsumcheck-android-mvp/SPEC.md` 1차 휴리스틱 + 절대 음량 하한)**
    - 첫 5초 중앙값으로 `noiseFloorDb` 보정 → 첫 5분 동안 자동 조정(아래로는 빠르게, 위로는 천천히).
-   - `기침 유사`: 배경 대비 +15 dB 이상, 150~600 ms, 영교차율 중간~높음, 1초 쿨다운.
-   - `큰 소리 구간`: 배경 대비 +12 dB 이상, 800 ms 이상 지속.
+   - 배경 대비 상승폭(`delta`)과 **절대 음량 하한(dBFS)**을 AND로 함께 만족해야 센다 — 매우 조용한 침실(`-77 dB`)에서 배경 대비 `+12 dB`가 아직 `-65 dBFS`밖에 안 되는 오탐을 막는다.
+   - `기침 유사`: 배경 대비 +15 dB 이상 **AND** -46 dBFS 이상, 150~600 ms, 영교차율 중간~높음, 1초 쿨다운.
+   - `큰 소리 구간`: 배경 대비 +12 dB 이상 **AND** -42 dBFS 이상, 800 ms 이상 지속.
+   - `설정 → 소리 민감도`(낮음 / 보통 기본 / 높음)로 위 문턱을 ±4 dB 조정 (`bamsum.micSensitivity`, 기본 `normal`).
    - 10분 단위 버킷(`event_buckets_10m`)으로 즉시 집계 — 1분만 재 봐도 0번 버킷에 바로 반영됩니다.
 3. **3일 로컬 누적 (localStorage `bamsum.web.v1`)**
    - `night_sessions` · `event_buckets_10m` · `morning_checks`를 최근 3일(`D-2 · D-1 · 오늘`)만 유지합니다.
@@ -42,6 +44,7 @@
 - `js/detector.js` — 마이크 특징 추출 + 단순 규칙 엔진 (순수 함수 `createHeuristic` 분리)
 - `js/app.js` — 화면 렌더 · Wake Lock · 아침 체크 · 요약/복사 · `? 도와줘`
 - `tests/verify.py` — Playwright 검증 (모바일 390×844 · 데스크톱 1280×800 · 금지어 0 · PDF 1장)
+- `tests/detector_sensitivity_check.py` — 감지 임계값 시뮬레이션 (수정 전/후 비교 · 민감도 3단 · 합성 파형 E2E)
 - `shots/` — 검증 스크린샷
 
 ## 금지어 0건
