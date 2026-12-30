@@ -518,14 +518,14 @@ h1,h2,h3{margin:0;letter-spacing:-.03em;line-height:1.22;font-weight:800}
 .target-k{margin:0 0 2px;font-size:13.5px;font-weight:800;color:#fff}
 .target-desc{margin:0;font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.55}
 .target-desc b{color:#A9F3E6}
-.target-pills{display:flex;gap:6px;flex:0 0 auto}
-.target-pill{
+.target-pills,.sens-pills{display:flex;gap:6px;flex:0 0 auto}
+.target-pill,.sens-pill{
   appearance:none;cursor:pointer;min-width:52px;min-height:44px;padding:6px 9px;border-radius:12px;
   border:1px solid rgba(148,183,224,.28);background:rgba(255,255,255,.04);color:#CBD5E1;
   font-size:12.5px;font-weight:800;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
 }
-.target-pill:hover{border-color:rgba(94,234,212,.5);color:#fff}
-.target-pill.is-on{background:linear-gradient(180deg,#5EEAD4,#2DD4BF);border-color:transparent;color:#04181a;box-shadow:0 6px 16px rgba(45,212,191,.22)}
+.target-pill:hover,.sens-pill:hover{border-color:rgba(94,234,212,.5);color:#fff}
+.target-pill.is-on,.sens-pill.is-on{background:linear-gradient(180deg,#5EEAD4,#2DD4BF);border-color:transparent;color:#04181a;box-shadow:0 6px 16px rgba(45,212,191,.22)}
 .settings-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .voice-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:12px 13px;border:1px solid rgba(148,183,224,.2);border-radius:16px;background:rgba(7,13,25,.42)}
 .voice-toggle{

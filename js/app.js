@@ -94,6 +94,39 @@
     renderBattery();
   }
 
+  /* ---------- 소리 민감도 (낮음 / 보통 / 높음) ---------- */
+  var SENS_KEY = 'bamsum.micSensitivity';
+  var SENS_LABEL = { low: '낮음', normal: '보통', high: '높음' };
+  var micSensitivity = 'normal';
+
+  function loadSensitivity() {
+    try {
+      var v = global.localStorage.getItem(SENS_KEY);
+      if (v && Object.prototype.hasOwnProperty.call(SENS_LABEL, v)) micSensitivity = v;
+    } catch (e) { /* noop */ }
+    applyMicSensitivity();
+  }
+
+  function applyMicSensitivity() {
+    if (A && A.setSensitivity) A.setSensitivity(micSensitivity);
+    document.querySelectorAll('.sens-pill').forEach(function (b) {
+      var on = b.getAttribute('data-sens') === micSensitivity;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var echo = el('micSensEcho');
+    if (echo) echo.textContent = SENS_LABEL[micSensitivity] || '보통';
+  }
+
+  function setMicSensitivity(v) {
+    if (!Object.prototype.hasOwnProperty.call(SENS_LABEL, v)) return;
+    micSensitivity = v;
+    try { global.localStorage.setItem(SENS_KEY, v); } catch (e) { /* noop */ }
+    if (rec && rec.session) rec.session.sensitivity = v;
+    applyMicSensitivity();
+    showToast('소리 민감도를 ‘' + SENS_LABEL[v] + '’로 설정했어요.');
+  }
+
   /* ---------- 왼쪽 세로 배터리 게이지 · 정직한 예상 소모량 ---------- */
   /* 화면을 켜 둔 어두운 OLED 기준 시간당 약 3.5% 소모를 가정한 추정치. 실제와 다를 수 있어 항상 ‘추정치’로 표시한다. */
   var BATTERY_RATE_PCT_PER_H = 3.5;
@@ -1097,6 +1130,7 @@
     var session = {
       id: id, nightDate: nd, startAt: now, endAt: null, durationMin: 0,
       status: 'RECORDING', noiseFloorDb: null, interruptReason: null, mode: 'MIC',
+      sensitivity: micSensitivity,
       lastSeenAt: now, hiddenGapsMs: 0, ringMarkers: []
     };
     state.night_sessions.push(session);
@@ -1297,8 +1331,8 @@
       }
       setText(el('bsDelta'), '배경 대비 ' + (delta >= 0 ? '+' : '') + delta.toFixed(0) + ' dB');
       setText(el('bsFloor'), '배경 ' + stats.floor.toFixed(1) + ' dB');
-      if (stats.phase === 'refining') setText(el('bsCal'), '배경 소음 ' + stats.floor.toFixed(1) + ' dB · 첫 5분 동안 자동 조정 중');
-      else setText(el('bsCal'), '배경 소음 ' + stats.floor.toFixed(1) + ' dB · 보정 완료');
+      if (stats.phase === 'refining') setText(el('bsCal'), '배경 소음 ' + stats.floor.toFixed(1) + ' dB · 첫 5분 동안 자동 조정 중 · 민감도 ' + (SENS_LABEL[micSensitivity] || '보통'));
+      else setText(el('bsCal'), '배경 소음 ' + stats.floor.toFixed(1) + ' dB · 보정 완료 · 민감도 ' + (SENS_LABEL[micSensitivity] || '보통'));
     }
     setText(el('bsCough'), String(stats.coughLike));
     setText(el('bsLoud'), String(stats.loudBurst));
@@ -1623,6 +1657,7 @@
       }
       L.push('기침 유사 총계: ' + (b.length ? t.cough + '회' : '—') + ' / 큰 소리 구간 총계: ' + (b.length ? t.loud + '회' : '—'));
       if (s.noiseFloorDb != null) L.push('배경 소음: ' + s.noiseFloorDb.toFixed(1) + ' dB');
+      L.push('소리 민감도: ' + (SENS_LABEL[s.sensitivity] || '보통'));
       L.push('아침 체크: 입마름 ' + (chk && chk.dryMouth ? 'O' : 'X') + ' · 가슴 답답함 ' + (chk && chk.chestDiscomfort ? 'O' : 'X') +
         ' · 아침 피로감 ' + (chk && chk.daytimeFatigue ? 'O' : 'X') + ' · 동거인 목격 ' + (chk && chk.partnerNoticed ? 'O' : 'X'));
       L.push('메모: ' + ((chk && chk.memo) ? chk.memo : '(없음)'));
@@ -1692,7 +1727,7 @@
     {
       id: 'false', chip: '선풍기·옆 사람 오탐 안내',
       keys: ['선풍기', '오탐', '옆 사람', '옆사람', '티비', 'tv', '반려', '에어컨', '소음', '잘못', '코고'],
-      a: '이 도구는 소리 크기와 길이만 보는 단순 규칙이라, 선풍기·에어컨·TV·반려동물·옆 사람의 기침이나 뒤척임 소리도 ‘기침 유사 소리’나 ‘큰 소리 구간’으로 함께 세어질 수 있어요. 시작 후 5초 동안 배경 소음을 보정하고 첫 5분 동안 계속 맞춰 가지만, 완벽하지 않아요. 실제와 다른 부분은 ‘베타 테스트 요약 복사’의 오탐 체감 메모에 적어 주세요.'
+      a: '이 도구는 소리 크기와 길이만 보는 단순 규칙이라, 선풍기·에어컨·TV·반려동물·옆 사람의 기침이나 뒤척임 소리도 ‘기침 유사 소리’나 ‘큰 소리 구간’으로 함께 세어질 수 있어요. 시작 후 5초 동안 배경 소음을 보정하고 첫 5분 동안 계속 맞춰 가지만, 완벽하지 않아요. 설정의 ‘소리 민감도’(낮음 / 보통 / 높음)로 문턱을 바꿀 수 있고, 매우 조용한 방에서 오탐이 잦으면 ‘낮음’을 골라 보세요. 실제와 다른 부분은 ‘베타 테스트 요약 복사’의 오탐 체감 메모에 적어 주세요.'
     },
     {
       id: 'pdf', chip: '3일 누적·PDF 저장법',
@@ -1928,6 +1963,10 @@
     var briefClose = el('briefCloseBtn');
     if (briefClose) briefClose.addEventListener('click', hideBriefing);
 
+    /* 설정: 소리 민감도 */
+    document.querySelectorAll('.sens-pill').forEach(function (b) {
+      b.addEventListener('click', function () { setMicSensitivity(b.getAttribute('data-sens')); });
+    });
     /* 설정: 권장 수면 시간 · 음성 브리핑 · 테스트 · 도움말 */
     document.querySelectorAll('.target-pill').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -2061,6 +2100,7 @@
       if (latest) viewNight = latest.nightDate;
     }
     loadTargetHours();
+    loadSensitivity();
     loadVoiceBriefing();
     loadDimSettings();
     loadSummaryMail();
@@ -2097,6 +2137,7 @@
     getViewNight: function () { return viewNight; },
     isRecording: function () { return !!rec; },
     getTargetHours: function () { return targetHours; },
+    getSensitivity: function () { return micSensitivity; },
     getDimMode: function () { return dimModeOn; },
     getDimLevel: function () { return dimLevel; },
     getBatteryInfo: function () { return { supported: battery.supported, level: battery.level, charging: battery.charging, estimatePct: batteryEstimatePct() }; },

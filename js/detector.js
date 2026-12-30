@@ -2,10 +2,13 @@
    - getUserMedia → AnalyserNode(시간영역 파형)만 사용
    - 원본 음성 저장 0 B: 녹음기 미사용, 파일/Blob/localStorage에 소리 데이터 미기록
    - 서버 전송 0 B: 외부 요청 없음
-   규칙(SPEC.md 1차 휴리스틱):
+   규칙(SPEC.md 1차 휴리스틱 + 절대 음량 하한):
      · 첫 5초 배경 소음 보정(중앙값), 첫 5분 동안 자동 조정
-     · 기침 유사: 배경 대비 +15 dB 이상 급상승, 150~600 ms, 영교차율 중간~높음, 1초 쿨다운
-     · 큰 소리: 배경 대비 +12 dB 이상, 800 ms 이상 지속 */
+     · 배경 대비 상승폭(delta)과 **절대 음량 하한(dBFS)**을 동시에(AND) 만족해야 이벤트로 센다.
+       매우 조용한 침실(-77 dB 등)에서 배경 대비 +12 dB가 아직 -65 dBFS밖에 안 되는 오탐을 막는다.
+     · 기침 유사: 배경 대비 +15 dB 이상 AND -46 dBFS 이상, 150~600 ms, 영교차율 중간~높음, 1초 쿨다운
+     · 큰 소리: 배경 대비 +12 dB 이상 AND -42 dBFS 이상, 800 ms 이상 지속
+     · 설정의 소리 민감도(낮음 / 보통 / 높음)로 문턱을 ±4 dB 조정 */
 (function (global) {
   'use strict';
 
@@ -24,8 +27,31 @@
     loudPeakDb: 12,
     loudMinMs: 800,
     loudCooldownMs: 1000,
-    eventMaxMs: 20000
+    eventMaxMs: 20000,
+    /* 절대 음량 하한(dBFS). dB가 낮을수록 더 작은 소리까지 센다. */
+    startAbsDb: -50,          /* 이벤트 시작 최소 음량 */
+    endAbsDb: -53,            /* 이벤트 유지 최소 음량 (아래로 3 dB 여유) */
+    coughPeakAbsDb: -46,      /* 기침 유사로 세려면 순간 음량이 이 이상 */
+    loudPeakAbsDb: -42,       /* 큰 소리 구간으로 세려면 순간 음량이 이 이상 */
+    sensitivity: 'normal'
   };
+
+  /* 소리 민감도 프리셋 — 배경 대비 문턱(delta)과 절대 하한(abs)을 함께 ±4 dB 움직인다.
+     low(낮음): 오탐을 줄이려고 더 큰 소리만 / high(높음): 작은 기침도 잡도록 더 낮게 */
+  var SENSITIVITY = {
+    low:    { startDeltaDb: 15, endDeltaDb: 12, coughPeakDb: 18, loudPeakDb: 15, startAbsDb: -46, endAbsDb: -49, coughPeakAbsDb: -42, loudPeakAbsDb: -38 },
+    normal: { startDeltaDb: 12, endDeltaDb: 9,  coughPeakDb: 15, loudPeakDb: 12, startAbsDb: -50, endAbsDb: -53, coughPeakAbsDb: -46, loudPeakAbsDb: -42 },
+    high:   { startDeltaDb: 9,  endDeltaDb: 6,  coughPeakDb: 12, loudPeakDb: 9,  startAbsDb: -54, endAbsDb: -57, coughPeakAbsDb: -50, loudPeakAbsDb: -46 }
+  };
+  var SENS_KEYS = ['startDeltaDb', 'endDeltaDb', 'coughPeakDb', 'loudPeakDb', 'startAbsDb', 'endAbsDb', 'coughPeakAbsDb', 'loudPeakAbsDb'];
+
+  function setSensitivity(level) {
+    var key = Object.prototype.hasOwnProperty.call(SENSITIVITY, level) ? level : 'normal';
+    var p = SENSITIVITY[key];
+    for (var i = 0; i < SENS_KEYS.length; i++) CFG[SENS_KEYS[i]] = p[SENS_KEYS[i]];
+    CFG.sensitivity = key;
+    return key;
+  }
 
   function round1(v) { return Math.round(v * 10) / 10; }
 
@@ -50,7 +76,7 @@
     var phase = 'calibrating';       /* calibrating → refining → ready */
     var calib = [];
     var startAt = startTs;
-    var inEvent = false, evStart = 0, evLastLoud = 0, evPeak = 0, evZsum = 0, evN = 0, belowCount = 0;
+    var inEvent = false, evStart = 0, evLastLoud = 0, evPeak = 0, evPeakDb = -Infinity, evZsum = 0, evN = 0, belowCount = 0;
     var lastCoughAt = -Infinity, lastLoudAt = -Infinity;
 
     function feed(db, zcr, ts) {
@@ -81,21 +107,24 @@
       delta = db - floor;
 
       if (!inEvent) {
-        if (delta >= cfg.startDeltaDb) {
+        /* 상대 상승폭 AND 절대 하한 — 조용한 방에서도 작은 소리(-65 dB 등)는 시작하지 않는다 */
+        if (delta >= cfg.startDeltaDb && db >= cfg.startAbsDb) {
           inEvent = true;
           evStart = ts;
           evLastLoud = ts;
           evPeak = delta;
+          evPeakDb = db;
           evZsum = zcr;
           evN = 1;
           belowCount = 0;
         }
       } else if (ts - evStart > cfg.eventMaxMs) {
         inEvent = false;
-      } else if (delta >= cfg.endDeltaDb) {
+      } else if (delta >= cfg.endDeltaDb && db >= cfg.endAbsDb) {
         belowCount = 0;
         evLastLoud = ts;
         if (delta > evPeak) evPeak = delta;
+        if (db > evPeakDb) evPeakDb = db;
         evZsum += zcr;
         evN += 1;
       } else {
@@ -106,14 +135,14 @@
           var dur = evLastLoud - evStart + cfg.frameMs;
           var avgZcr = evN ? evZsum / evN : 0;
           inEvent = false;
-          if (evPeak >= cfg.coughPeakDb && dur >= cfg.coughMinMs && dur <= cfg.coughMaxMs &&
+          if (evPeak >= cfg.coughPeakDb && evPeakDb >= cfg.coughPeakAbsDb && dur >= cfg.coughMinMs && dur <= cfg.coughMaxMs &&
               avgZcr >= cfg.coughZcrMin && (ts - lastCoughAt) >= cfg.coughCooldownMs) {
             lastCoughAt = ts;
-            out.events.push({ type: 'coughLike', peakDelta: round1(evPeak), durationMs: dur, zcr: Math.round(avgZcr) });
+            out.events.push({ type: 'coughLike', peakDelta: round1(evPeak), peakDb: round1(evPeakDb), durationMs: dur, zcr: Math.round(avgZcr) });
           }
-          if (dur >= cfg.loudMinMs && evPeak >= cfg.loudPeakDb && (ts - lastLoudAt) >= cfg.loudCooldownMs) {
+          if (dur >= cfg.loudMinMs && evPeak >= cfg.loudPeakDb && evPeakDb >= cfg.loudPeakAbsDb && (ts - lastLoudAt) >= cfg.loudCooldownMs) {
             lastLoudAt = ts;
-            out.events.push({ type: 'loudBurst', peakDelta: round1(evPeak), durationMs: dur, zcr: Math.round(avgZcr) });
+            out.events.push({ type: 'loudBurst', peakDelta: round1(evPeak), peakDb: round1(evPeakDb), durationMs: dur, zcr: Math.round(avgZcr) });
           }
         }
       }
@@ -121,7 +150,8 @@
       out.floor = floor;
       out.phase = phase;
       out.delta = delta;
-      out.quiet = delta <= cfg.quietDeltaDb;
+      /* 조용한 시간: 배경 대비 작거나, 절대 음량이 이벤트 시작 하한보다 작은 프레임 */
+      out.quiet = delta <= cfg.quietDeltaDb || db < cfg.startAbsDb;
       return out;
     }
 
@@ -338,6 +368,8 @@
 
   global.BamAudio = {
     CFG: CFG,
+    SENSITIVITY: SENSITIVITY,
+    setSensitivity: setSensitivity,
     createHeuristic: createHeuristic,
     start: start,
     stop: stop,

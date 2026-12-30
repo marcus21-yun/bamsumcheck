@@ -51,7 +51,7 @@ for rel in FILES:
     check("MediaRecorder" not in t, f"MediaRecorder 0: {rel}")
     check(not re.search(r"(?:src|href)\s*=\s*[\"']https?://", t), f"external src/href 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
-check('?v=20261231c' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20261231c")
+check('?v=20261231d' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20261231d")
 for rel in FILES:
     t = (ROOT / rel).read_text(encoding="utf-8")
     mails = [m for m in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", t) if m != "example@gmail.com"]
