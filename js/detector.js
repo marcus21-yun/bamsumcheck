@@ -143,6 +143,8 @@
     return 'error';
   }
 
+  function stale(opts) { return !!(opts && typeof opts.isStale === 'function' && opts.isStale()); }
+
   function start(opts) {
     opts = opts || {};
     if (engine) return Promise.resolve({ ok: true, already: true });
@@ -150,6 +152,7 @@
     if (!md || !md.getUserMedia) {
       return Promise.resolve({ ok: false, reason: (global.isSecureContext === false ? 'insecure' : 'unsupported') });
     }
+    if (stale(opts)) return Promise.resolve({ ok: false, reason: 'cancelled' });
 
     var constraints = {
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
@@ -157,6 +160,7 @@
     };
 
     return md.getUserMedia(constraints).catch(function (e1) {
+      if (stale(opts)) { var ce = new Error('cancelled'); ce.reason = 'cancelled'; throw ce; }
       var r = mapError(e1);
       if (r === 'denied' || r === 'nodevice' || r === 'busy') {
         var er = new Error((e1 && e1.message) || 'gum');
@@ -170,6 +174,14 @@
         throw e3;
       });
     }).then(function (stream) {
+      if (stale(opts)) {
+        stopTracks(stream);
+        return { ok: false, reason: 'cancelled' };
+      }
+      if (engine) {
+        stopTracks(stream);
+        return { ok: true, already: true };
+      }
       var AC = global.AudioContext || global.webkitAudioContext;
       if (!AC) {
         stopTracks(stream);
@@ -178,7 +190,19 @@
       var ctx;
       try { ctx = new AC(); } catch (e) { stopTracks(stream); return { ok: false, reason: 'error' }; }
       var resumeP = (ctx.state === 'suspended' && ctx.resume) ? ctx.resume().catch(function () {}) : Promise.resolve();
-      return resumeP.then(function () { return boot(ctx, stream, opts); });
+      return resumeP.then(function () {
+        if (stale(opts)) {
+          stopTracks(stream);
+          try { ctx.close(); } catch (e) { /* noop */ }
+          return { ok: false, reason: 'cancelled' };
+        }
+        if (engine) {
+          stopTracks(stream);
+          try { ctx.close(); } catch (e) { /* noop */ }
+          return { ok: true, already: true };
+        }
+        return boot(ctx, stream, opts);
+      });
     }).catch(function (e) {
       return { ok: false, reason: (e && e.reason) || mapError(e) };
     });
@@ -218,6 +242,14 @@
       getStats: function () { return stats; },
       stop: stopEngine
     };
+
+    try {
+      stream.getAudioTracks().forEach(function (t) {
+        t.addEventListener('ended', function () {
+          if (opts.onTrackEnded) { try { opts.onTrackEnded(t); } catch (e) { /* noop */ } }
+        });
+      });
+    } catch (e) { /* noop */ }
 
     ctx.onstatechange = function () {
       if (ctx.state !== lastAudioState) {
@@ -290,6 +322,16 @@
     engine = null;
   }
 
+  function resume() {
+    if (!engine || !engine.ctx) return Promise.resolve(false);
+    var ctx = engine.ctx;
+    if (ctx.state === 'running') return Promise.resolve(true);
+    try {
+      var p = ctx.resume ? ctx.resume() : Promise.resolve();
+      return p.then(function () { return ctx.state === 'running'; }).catch(function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
+
   function isRunning() { return !!engine; }
 
   function getStats() { return engine ? engine.getStats() : null; }
@@ -299,6 +341,7 @@
     createHeuristic: createHeuristic,
     start: start,
     stop: stop,
+    resume: resume,
     isRunning: isRunning,
     getStats: getStats,
     mapError: mapError

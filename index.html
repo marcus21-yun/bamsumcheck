@@ -17,7 +17,7 @@
 <meta property="og:title" content="밤숨체크 — 오늘 밤 체크">
 <meta property="og:description" content="원본 음성 저장 0 B. 화면 켜 둔 채 밤 소리를 숫자로만 세어 3일 생활 패턴 기록과 진료 상담 참고용 1장 요약을 만들어요.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/app.css?v=20261231a">
+<link rel="stylesheet" href="css/app.css?v=20261231b">
 </head>
 <body>
 
@@ -46,13 +46,28 @@
   <section class="hero stage" aria-label="오늘 밤 체크 시작">
     <h1 id="heroTitle" class="sr-only">밤숨체크 — 오늘 밤 체크</h1>
     <button type="button" id="startBtn" class="sleep-btn" aria-label="오늘 밤 체크 시작">
+      <svg class="sleep-ring" id="homeRing" viewBox="0 0 280 280" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#5EEAD4"/>
+            <stop offset="1" stop-color="#818CF8"/>
+          </linearGradient>
+        </defs>
+        <circle class="ring-track" cx="140" cy="140" r="122"/>
+        <g id="ringTicks"></g>
+        <circle class="ring-arc" id="homeRingArc" cx="140" cy="140" r="122" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0" transform="rotate(-90 140 140)"/>
+      </svg>
       <span class="sleep-disc" aria-hidden="true"><svg viewBox="0 0 96 96"><use href="#sleepMoon"/></svg></span>
+      <span class="sleep-btn-text" id="startBtnText" aria-hidden="true">시작</span>
       <span class="sr-only">오늘 밤 체크 시작</span>
     </button>
-
-    <div id="micMsg" class="mic-msg" role="status" hidden></div>
-    <div id="micFallbackRow" class="mic-fallback" hidden>
-      <button type="button" class="btn-ghost" id="manualBtn">측정 없이 오늘 아침 체크만 남기기</button>
+    <div id="stageHint" class="stage-hint" role="status" aria-live="polite" hidden></div>
+    <div id="recoverAlert" class="recover-alert" role="alert" hidden>
+      <p id="recoverAlertMsg" class="ra-msg"></p>
+      <div class="ra-actions">
+        <button type="button" class="ms-btn ms-primary" id="recoverRestartBtn">다시 시작</button>
+        <button type="button" class="ms-btn ms-ghost" id="recoverCloseBtn">닫기</button>
+      </div>
     </div>
   </section>
 
@@ -61,16 +76,9 @@
     <p class="stage-cap"><span class="stage-dot" aria-hidden="true"></span>충전기 연결 · 원본 음성 0 B</p>
     <p class="lead">휴대폰을 충전기에 꽂고 <b>화면만 켜 둔 채</b> 주무세요. 소리는 기기 안에서만 숫자로 바뀌고, 녹음 파일은 만들지 않아요. <b>계정·로그인·서버 저장 없이</b> 이 기기의 브라우저에만 3일 기록이 남아요.</p>
     <p class="stage-sub" id="stageSub">마이크 권한을 묻고 어두운 야간 화면으로 바뀌어요</p>
+    <p class="sleep-target-note" id="sleepTargetNote">권장 수면 8시간 기준 · 야간 화면에서 남은 시간만큼 원형 링이 줄어들어요</p>
 
     <div class="notice-box" id="webNotice">웹 테스트 모드: 화면을 켜 둔 상태에서만 측정됩니다(충전기 연결 권장). 잠금화면 백그라운드 측정은 추후 안드로이드 앱에서 지원 예정입니다.</div>
-
-    <div id="installHint" class="install-hint" hidden>
-      <button type="button" class="install-btn" id="installBtn">
-        <span class="install-ic" aria-hidden="true">＋</span><span>홈 화면에 1클릭 아이콘 추가</span>
-      </button>
-      <button type="button" class="install-close" id="installClose" aria-label="홈 화면 추가 안내 닫기">✕</button>
-      <p class="install-guide" id="installGuide" hidden>Chrome 오른쪽 위 ⋮ → ‘앱 설치’(또는 ‘홈 화면에 추가’)를 누르면 다음부터 아이콘 한 번으로 시작해요.</p>
-    </div>
 
     <ul class="chips" aria-label="이 도구의 원칙">
       <li>원본 음성 0 B</li>
@@ -94,11 +102,6 @@
     <div class="day-strip" id="dayStrip" role="tablist" aria-label="날짜 선택"></div>
 
     <div id="result" class="result" aria-live="polite"></div>
-
-    <div class="data-row">
-      <button type="button" class="btn-ghost" id="demoBtn">예시 3일 데이터 채우기</button>
-      <button type="button" class="btn-ghost danger" id="resetBtn">기록 전체 초기화</button>
-    </div>
   </section>
 
   <!-- 3. 아침 자가 체크 -->
@@ -132,6 +135,57 @@
     <article class="sheet" id="reportSheet" aria-label="진료 상담 참고용 1장 요약"></article>
   </section>
 
+  <!-- 5. 설정 -->
+  <section class="card" id="settingsSec" aria-labelledby="settingsTitle">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">설정 · 도구</p>
+        <h2 id="settingsTitle">설정</h2>
+      </div>
+      <span class="pill">기기 전용</span>
+    </div>
+
+    <div id="installHint" class="install-hint" hidden>
+      <button type="button" class="install-btn" id="installBtn">
+        <span class="install-ic" aria-hidden="true">＋</span><span>홈 화면에 1클릭 아이콘 추가</span>
+      </button>
+      <button type="button" class="install-close" id="installClose" aria-label="홈 화면 추가 안내 닫기">✕</button>
+      <p class="install-guide" id="installGuide" hidden>Chrome 오른쪽 위 ⋮ → ‘앱 설치’(또는 ‘홈 화면에 추가’)를 누르면 다음부터 아이콘 한 번으로 시작해요.</p>
+    </div>
+
+    <div class="target-row">
+      <div class="target-head">
+        <p class="target-k">권장 수면 시간</p>
+        <p class="target-desc">야간 화면의 남은 권장 수면 원형 링 기준이에요. 지금 <b id="targetHoursEcho">8시간</b></p>
+      </div>
+      <div class="target-pills" role="group" aria-label="권장 수면 시간 선택">
+        <button type="button" class="target-pill" data-hours="6" aria-pressed="false">6시간</button>
+        <button type="button" class="target-pill" data-hours="7" aria-pressed="false">7시간</button>
+        <button type="button" class="target-pill is-on" data-hours="8" aria-pressed="true">8시간</button>
+        <button type="button" class="target-pill" data-hours="9" aria-pressed="false">9시간</button>
+      </div>
+    </div>
+
+    <div class="voice-row">
+      <div class="target-head">
+        <p class="target-k">종료 음성 브리핑</p>
+        <p class="target-desc">종료할 때 짧은 요약을 기기 안 음성으로 읽어 줘요. 외부 전송 0 B</p>
+      </div>
+      <button type="button" class="voice-toggle is-on" id="voiceBriefToggle" role="switch" aria-checked="true">켜짐</button>
+    </div>
+
+    <div class="settings-actions">
+      <button type="button" class="btn-ghost" id="demoBtn">예시 3일 데이터 채우기</button>
+      <button type="button" class="btn-ghost danger" id="resetBtn">기록 전체 초기화</button>
+    </div>
+
+    <div class="settings-help">
+      <button type="button" class="btn-ghost" id="settingsTestBtn">마이크 없이 야간 화면 켜기 (테스트 모드)</button>
+      <button type="button" class="btn-ghost" id="settingsHelpBtn">도움말 · 응급 119 안내 열기</button>
+    </div>
+    <p class="settings-note">테스트 모드는 마이크 없이 어두운 야간 화면만 확인해요. 소리는 세지 않아요.</p>
+  </section>
+
 </main>
 
 <footer class="footer">
@@ -139,8 +193,25 @@
   <p class="foot-meta">밤숨체크 · 다이어리랩스 (Diariolabs) · 기록은 이 브라우저에만 남아요 · 서버 전송 0 B</p>
 </footer>
 
-<button type="button" id="faqFab" class="faq-fab" aria-haspopup="dialog" aria-controls="faqDialog">
-  <span class="fab-q" aria-hidden="true">?</span><span>도와줘</span>
+<nav id="quickDock" class="quick-dock" aria-label="빠른 메뉴">
+  <div class="quick-dock-inner">
+    <button type="button" class="dock-btn is-active" id="dockStart" aria-current="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="currentColor" stroke="none"/></svg>
+      <span>시작</span>
+    </button>
+    <button type="button" class="dock-btn" id="dockInfo">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><rect x="7" y="11" width="3" height="5" rx=".6"/><rect x="12" y="8" width="3" height="8" rx=".6"/><rect x="17" y="13" width="3" height="3" rx=".6"/></svg>
+      <span>정보</span>
+    </button>
+    <button type="button" class="dock-btn" id="dockSettings">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+      <span>설정</span>
+    </button>
+  </div>
+</nav>
+
+<button type="button" id="faqFab" class="faq-fab" aria-label="도와줘 — 도움말 · 119 안내" aria-haspopup="dialog" aria-controls="faqDialog">
+  <span class="fab-q" aria-hidden="true">?</span>
 </button>
 
 <dialog id="faqDialog" class="faq-dialog" aria-labelledby="faqTitle">
@@ -165,34 +236,54 @@
   <p class="faq-foot">서버로 아무것도 보내지 않는 오프라인 도움말이에요.</p>
 </dialog>
 
-<!-- 원클릭 시작 화면 (?start=1) : 자동 시작이 막히면 한 번만 터치 -->
-<div id="launchPad" class="launch-pad" role="dialog" aria-modal="true" aria-label="오늘 밤 체크 원클릭 시작" hidden>
-  <div class="lp-top">
-    <span class="lp-brand">
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="currentColor"/></svg>
-      밤숨체크
-    </span>
-    <span class="lp-zero">원본 음성 0 B</span>
-  </div>
-  <div class="lp-main">
-    <button type="button" id="launchBtn" class="sleep-btn" aria-label="오늘 밤 체크 시작">
-      <span class="sleep-disc" aria-hidden="true"><svg viewBox="0 0 96 96"><use href="#sleepMoon"/></svg></span>
-      <span class="sr-only">터치 한 번으로 바로 시작 — 오늘 밤 체크 시작</span>
-    </button>
-    <p class="lp-label">충전기 연결 · 화면 켜짐 유지 · 원본 음성 0 B</p>
-    <p class="lp-status" id="launchStatus" role="status" aria-live="polite"></p>
-    <button type="button" id="launchLater" class="lp-later">나중에 / 일반 화면 보기</button>
+<!-- 마이크 실패 시 화면 안쪽 복구 시트 (스크롤 아래가 아닌 지금 화면 위에) -->
+<div id="micSheet" class="mic-sheet" role="dialog" aria-modal="true" aria-labelledby="micSheetTitle" hidden>
+  <div class="mic-sheet-backdrop" id="micSheetBackdrop"></div>
+  <div class="mic-sheet-card">
+    <p class="ms-eyebrow">마이크 연결 확인</p>
+    <h2 id="micSheetTitle" class="ms-title">마이크를 열지 못했어요</h2>
+    <p id="micMsg" class="mic-msg" role="status"></p>
+    <div class="ms-actions">
+      <button type="button" class="ms-btn ms-primary" id="micCopyBtn">주소 복사 (Chrome에서 열기)</button>
+      <button type="button" class="ms-btn" id="micTestBtn">마이크 없이 야간 화면 켜기 (테스트 모드)</button>
+      <div class="ms-row">
+        <button type="button" class="ms-btn ms-ghost" id="micRetryBtn">다시 시도</button>
+        <button type="button" class="ms-btn ms-ghost" id="micCloseBtn">닫기</button>
+      </div>
+    </div>
+    <div id="micFallbackRow" class="mic-fallback" hidden>
+      <button type="button" class="btn-ghost" id="manualBtn">측정 없이 오늘 아침 체크만 남기기</button>
+    </div>
   </div>
 </div>
 
 <!-- 야간 측정 화면 (저전력 다크) -->
 <div id="bedside" class="bedside" role="dialog" aria-modal="true" aria-label="야간 측정 화면" hidden>
   <div class="bs-top">
-    <span class="bs-brand"><i class="bs-dot" aria-hidden="true"></i>밤숨체크 · 측정 중</span>
-    <span class="bs-zero">원본 음성 0 B</span>
+    <span class="bs-brand"><i class="bs-dot" aria-hidden="true"></i><span id="bsBrandText">밤숨체크 · 측정 중</span></span>
+    <span class="bs-zero" id="bsZero">원본 음성 0 B</span>
   </div>
 
   <div class="bs-main">
+    <div id="bsStartBanner" class="bs-start-banner" role="status" aria-live="polite" hidden>밤숨체크 시작합니다</div>
+    <div class="bs-ring-wrap" id="bsRingWrap">
+      <svg class="bs-ring" viewBox="0 0 168 168" aria-hidden="true" focusable="false">
+        <circle class="bs-ring-track" cx="84" cy="84" r="72"/>
+        <g id="bsRingTicks"></g>
+        <circle class="bs-ring-arc" id="bsRingArc" cx="84" cy="84" r="72" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0" transform="rotate(-90 84 84)"/>
+        <g id="bsRingDots"></g>
+      </svg>
+      <div class="bs-ring-center">
+        <span class="bs-ring-k" id="bsRingK">남은 권장 수면</span>
+        <b id="bsRemain">08:00:00</b>
+        <span class="bs-ring-target" id="bsTargetLabel">권장 수면 8시간</span>
+      </div>
+    </div>
+    <div class="bs-ring-legend" aria-label="소리 감지 표시">
+      <span class="brl-k">소리 감지</span>
+      <span class="brl-chip"><i class="brl-dot cough" aria-hidden="true"></i>기침 유사</span>
+      <span class="brl-chip"><i class="brl-dot loud" aria-hidden="true"></i>큰 소리</span>
+    </div>
     <div class="bs-clock" id="bsClock" aria-hidden="true">23:00</div>
     <div class="bs-elapsed"><span class="bs-k">경과 시간</span><b id="bsElapsed">00:00:00</b></div>
 
@@ -220,13 +311,33 @@
     <p class="bs-hint">기침을 해 보면 <b>기침 유사</b> 숫자가 바로 올라가요. 화면을 끄거나 다른 앱으로 가면 측정이 멈춰요.</p>
   </div>
 
-  <button type="button" id="stopBtn" class="bs-stop">아침 종료</button>
+  <div id="bsAlert" class="bs-alert" role="alert" hidden>
+    <p id="bsAlertMsg" class="bs-alert-msg"></p>
+    <div class="bs-alert-actions">
+      <button type="button" class="bs-restart" id="bsRestartBtn">다시 시작</button>
+      <button type="button" class="bs-alert-close" id="bsAlertClose">닫기 — 기록 보기</button>
+    </div>
+  </div>
+
+  <button type="button" id="stopBtn" class="bs-stop" aria-label="밤숨체크 종료">
+    <span class="bs-stop-ic" aria-hidden="true"></span>
+    <span class="bs-stop-label" id="stopBtnLabel">종료</span>
+  </button>
+</div>
+
+<div id="briefBox" class="brief-box" role="status" aria-live="polite" hidden>
+  <p class="brief-k">밤숨체크 종료 브리핑</p>
+  <p id="briefText" class="brief-text"></p>
+  <div class="brief-actions">
+    <button type="button" class="ms-btn" id="briefReplayBtn">다시 듣기</button>
+    <button type="button" class="ms-btn ms-ghost" id="briefCloseBtn">닫기</button>
+  </div>
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/store.js?v=20261231a"></script>
-<script src="js/detector.js?v=20261231a"></script>
-<script src="js/app.js?v=20261231a"></script>
+<script src="js/store.js?v=20261231b"></script>
+<script src="js/detector.js?v=20261231b"></script>
+<script src="js/app.js?v=20261231b"></script>
 </body>
 </html>
