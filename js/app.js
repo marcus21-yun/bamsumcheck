@@ -496,28 +496,144 @@
     showMicMsg(msg, fb);
   }
 
-  function onStartClick() {
-    if (rec) return;
+  /* ---------- 원클릭 시작 (?start=1) ---------- */
+  var starting = false;      /* 마이크 여는 중 중복 탭 방지 */
+  var launchOpen = false;
+
+  function setLaunchStatus(text) {
+    var s = el('launchStatus');
+    if (s) s.textContent = text || '';
+  }
+
+  function wantsOneClickStart() {
+    try {
+      var q = String(global.location.search || '');
+      return /(?:^|[?&])start=1(?:&|$)/.test(q);
+    } catch (e) { return false; }
+  }
+
+  function openLaunchPad() {
+    var pad = el('launchPad');
+    if (!pad) return;
+    launchOpen = true;
+    pad.hidden = false;
+    document.body.classList.add('lp-lock');
+    var lb = el('launchBtn');
+    if (lb) { try { lb.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+  }
+
+  function closeLaunchPad(stripParam) {
+    var pad = el('launchPad');
+    if (pad) pad.hidden = true;
+    launchOpen = false;
+    document.body.classList.remove('lp-lock');
+    if (stripParam && global.history && global.history.replaceState) {
+      try { global.history.replaceState(null, '', global.location.pathname || '/'); } catch (e) { /* noop */ }
+    }
+  }
+
+  function launchFailureText(reason) {
+    if (reason === 'denied') return '마이크 권한을 ‘허용’으로 바꾼 뒤 아래 버튼을 한 번 더 눌러 주세요.';
+    if (reason === 'nodevice') return '마이크를 찾지 못했어요. 아래 ‘일반 화면 보기’에서 측정 없이 아침 체크만 남길 수 있어요.';
+    if (reason === 'busy') return '마이크가 다른 앱에서 쓰이고 있어요. 통화·녹음 앱을 닫고 다시 눌러 주세요.';
+    if (reason === 'insecure') return '마이크는 https 주소에서만 쓸 수 있어요.';
+    if (reason === 'unsupported') return '이 브라우저는 마이크 측정을 지원하지 않아요. 크롬·사파리 최신 버전에서 열어 주세요.';
+    return '자동 시작이 잠시 막혔어요. 아래 버튼을 한 번 눌러 주세요.';
+  }
+
+  /* 마이크 + 화면 켜짐 유지(Wake Lock) 측정 시작. 홈 버튼과 원클릭 시작 화면이 같이 쓴다. */
+  function startNightCheck(opts) {
+    opts = opts || {};
+    if (rec || starting) return;
+    var fromLaunch = opts.from === 'launch';
     hideMicMsg();
-    var btn = el('startBtn');
-    var sub = btn ? btn.querySelector('.bp-sub') : null;
+    var btn = el(fromLaunch ? 'launchBtn' : 'startBtn');
+    var sub = (!fromLaunch && btn) ? (btn.querySelector('.bp-sub') || el('stageSub')) : null;
     if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
-      handleMicFailure('unsupported');
+      if (fromLaunch) setLaunchStatus(launchFailureText('unsupported'));
+      else handleMicFailure('unsupported');
       return;
     }
+    starting = true;
     if (btn) btn.disabled = true;
     if (sub) sub.textContent = '마이크 권한을 기다리는 중…';
+    if (fromLaunch) setLaunchStatus(opts.auto ? '마이크 여는 중…' : '마이크 권한을 기다리는 중…');
+
+    var settled = false;
+    var watchdog = null;
+    if (fromLaunch && opts.auto) {
+      /* 권한 창이 안 뜨거나 브라우저가 몰래 막은 경우에도 한 번 누를 수 있게 풀어 둔다 */
+      watchdog = setTimeout(function () {
+        if (settled || rec) return;
+        starting = false;
+        if (btn) btn.disabled = false;
+        setLaunchStatus('아래 버튼을 한 번 눌러 주세요.');
+      }, 5000);
+    }
 
     A.start({ onTick: onAudioTick, onEvent: onAudioEvent, onState: onAudioState }).then(function (res) {
+      settled = true;
+      if (watchdog) clearTimeout(watchdog);
+      starting = false;
       if (btn) btn.disabled = false;
       if (sub) sub.textContent = '마이크 권한을 묻고 어두운 야간 화면으로 바뀌어요';
-      if (!res || !res.ok) { handleMicFailure(res && res.reason); return; }
+      if (!res || !res.ok) {
+        var why = (res && res.reason) || 'error';
+        if (fromLaunch) setLaunchStatus(launchFailureText(why));
+        else handleMicFailure(why);
+        return;
+      }
+      if (fromLaunch) setLaunchStatus('');
+      closeLaunchPad(false);
       beginSession();
     }).catch(function () {
+      settled = true;
+      if (watchdog) clearTimeout(watchdog);
+      starting = false;
       if (btn) btn.disabled = false;
       if (sub) sub.textContent = '마이크 권한을 묻고 어두운 야간 화면으로 바뀌어요';
-      handleMicFailure('error');
+      if (fromLaunch) setLaunchStatus(launchFailureText('error'));
+      else handleMicFailure('error');
     });
+  }
+
+  function onStartClick() { startNightCheck({ from: 'home' }); }
+  function onLaunchClick() { startNightCheck({ from: 'launch' }); }
+
+  /* ---------- 홈 화면 1클릭 아이콘 안내 ---------- */
+  var deferredInstall = null;
+
+  function isStandaloneMode() {
+    try {
+      if (global.matchMedia && global.matchMedia('(display-mode: standalone)').matches) return true;
+      if (global.navigator.standalone === true) return true;
+    } catch (e) { /* noop */ }
+    return false;
+  }
+
+  function initInstallHint() {
+    var box = el('installHint');
+    if (!box) return;
+    if (isStandaloneMode()) { box.hidden = true; return; }
+    var dismissed = false;
+    try { dismissed = global.localStorage.getItem('bamsum.installHintDismissed') === '1'; } catch (e) { /* noop */ }
+    box.hidden = dismissed;
+  }
+
+  function onInstallClick() {
+    if (deferredInstall && typeof deferredInstall.prompt === 'function') {
+      try { deferredInstall.prompt(); } catch (e) { /* noop */ }
+      deferredInstall = null;
+      return;
+    }
+    var g = el('installGuide');
+    if (g) g.hidden = !g.hidden;
+  }
+
+  function dismissInstallHint() {
+    var box = el('installHint');
+    if (box) box.hidden = true;
+    try { global.localStorage.setItem('bamsum.installHintDismissed', '1'); } catch (e) { /* noop */ }
   }
 
   function beginSession() {
@@ -997,6 +1113,25 @@
   function bindStaticEvents() {
     var startBtn = el('startBtn');
     if (startBtn) startBtn.addEventListener('click', onStartClick);
+    var launchBtn = el('launchBtn');
+    if (launchBtn) launchBtn.addEventListener('click', onLaunchClick);
+    var launchLater = el('launchLater');
+    if (launchLater) launchLater.addEventListener('click', function () { closeLaunchPad(true); });
+    var installBtn = el('installBtn');
+    if (installBtn) installBtn.addEventListener('click', onInstallClick);
+    var installClose = el('installClose');
+    if (installClose) installClose.addEventListener('click', dismissInstallHint);
+    global.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredInstall = e;
+      var box = el('installHint');
+      if (box) box.hidden = false;
+    });
+    global.addEventListener('appinstalled', function () {
+      deferredInstall = null;
+      var box = el('installHint');
+      if (box) box.hidden = true;
+    });
     var stopBtn = el('stopBtn');
     if (stopBtn) stopBtn.addEventListener('click', stopNight);
     var demoBtn = el('demoBtn');
@@ -1064,6 +1199,15 @@
     renderAll();
     if (recovered) {
       showToast("지난 측정이 중간에 끊겨 '측정 중단됨'으로 저장했어요.");
+    }
+    initInstallHint();
+    /* 홈 화면 아이콘(/?start=1)으로 열면 한 번도 안 누르고 바로 시작을 시도한다.
+       브라우저가 막으면 한 번만 누르면 되는 큰 원형 버튼 화면이 그대로 남는다. */
+    if (wantsOneClickStart() && !rec) {
+      openLaunchPad();
+      setTimeout(function () {
+        if (!rec && launchOpen) startNightCheck({ from: 'launch', auto: true });
+      }, 50);
     }
   }
 
