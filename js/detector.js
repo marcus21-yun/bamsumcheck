@@ -1,0 +1,306 @@
+/* 밤숨체크 웹 v2 — 온디바이스 소리 특징 추출 + 단순 규칙 집계
+   - getUserMedia → AnalyserNode(시간영역 파형)만 사용
+   - 원본 음성 저장 0 B: 녹음기 미사용, 파일/Blob/localStorage에 소리 데이터 미기록
+   - 서버 전송 0 B: 외부 요청 없음
+   규칙(SPEC.md 1차 휴리스틱):
+     · 첫 5초 배경 소음 보정(중앙값), 첫 5분 동안 자동 조정
+     · 기침 유사: 배경 대비 +15 dB 이상 급상승, 150~600 ms, 영교차율 중간~높음, 1초 쿨다운
+     · 큰 소리: 배경 대비 +12 dB 이상, 800 ms 이상 지속 */
+(function (global) {
+  'use strict';
+
+  var CFG = {
+    frameMs: 50,
+    calibInitialMs: 5000,     /* 첫 배경 소음 보정 창 (5초) */
+    calibRefineMs: 300000,    /* 첫 5분 동안 계속 조정 */
+    startDeltaDb: 12,         /* 이벤트 시작: 배경 대비 +12 dB */
+    endDeltaDb: 9,            /* 이벤트 끝: +9 dB 아래로 2프레임 */
+    quietDeltaDb: 6,          /* 조용한 프레임 기준: 배경 대비 +6 dB 이하 */
+    coughPeakDb: 15,
+    coughMinMs: 150,
+    coughMaxMs: 600,
+    coughZcrMin: 500,         /* 초당 영교차 수 (중간~높음) */
+    coughCooldownMs: 1000,
+    loudPeakDb: 12,
+    loudMinMs: 800,
+    loudCooldownMs: 1000,
+    eventMaxMs: 20000
+  };
+
+  function round1(v) { return Math.round(v * 10) / 10; }
+
+  function median(arr) {
+    var a = arr.slice().sort(function (x, y) { return x - y; });
+    var m = Math.floor(a.length / 2);
+    return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+  }
+
+  /* 보정용 기준값: 마이크가 완전한 디지털 0을 주는 구간(-75 dB 이하)은 빼고 중앙값을 쓴다.
+     디지털 0이 대부분이어도 실제로 소리가 들리던 조용한 순간을 배경 소음으로 잡는다. */
+  function calibrateFloor(samples) {
+    var live = samples.filter(function (v) { return v > -75; });
+    var src = live.length >= Math.max(10, Math.floor(samples.length * 0.15)) ? live : samples;
+    return median(src);
+  }
+
+  /* 순수 규칙 엔진 — 화면 없이 합성 값으로도 검증할 수 있다 */
+  function createHeuristic(startTs, cfg) {
+    cfg = cfg || CFG;
+    var floor = null;
+    var phase = 'calibrating';       /* calibrating → refining → ready */
+    var calib = [];
+    var startAt = startTs;
+    var inEvent = false, evStart = 0, evLastLoud = 0, evPeak = 0, evZsum = 0, evN = 0, belowCount = 0;
+    var lastCoughAt = -Infinity, lastLoudAt = -Infinity;
+
+    function feed(db, zcr, ts) {
+      var out = { events: [], db: db, zcr: zcr, floor: floor, phase: phase, delta: null, quiet: false, justCalibrated: false };
+
+      if (phase === 'calibrating') {
+        calib.push(db);
+        if ((ts - startAt >= cfg.calibInitialMs) && calib.length >= 20) {
+          floor = calibrateFloor(calib);
+          phase = 'refining';
+          out.justCalibrated = true;
+        }
+        out.floor = floor;
+        out.phase = phase;
+        return out;
+      }
+
+      var delta = db - floor;
+
+      /* 첫 5분 보정: 이벤트 중이 아닐 때만. 아래로는 빠르게, 위로는 아주 천천히. */
+      if (phase === 'refining') {
+        if (!inEvent && delta < cfg.startDeltaDb) {
+          if (db < floor) floor = floor + (db - floor) * 0.08;
+          else floor = floor + (db - floor) * 0.0005;
+        }
+        if (ts - startAt >= cfg.calibRefineMs) phase = 'ready';
+      }
+      delta = db - floor;
+
+      if (!inEvent) {
+        if (delta >= cfg.startDeltaDb) {
+          inEvent = true;
+          evStart = ts;
+          evLastLoud = ts;
+          evPeak = delta;
+          evZsum = zcr;
+          evN = 1;
+          belowCount = 0;
+        }
+      } else if (ts - evStart > cfg.eventMaxMs) {
+        inEvent = false;
+      } else if (delta >= cfg.endDeltaDb) {
+        belowCount = 0;
+        evLastLoud = ts;
+        if (delta > evPeak) evPeak = delta;
+        evZsum += zcr;
+        evN += 1;
+      } else {
+        belowCount += 1;
+        evZsum += zcr;
+        evN += 1;
+        if (belowCount >= 2) {
+          var dur = evLastLoud - evStart + cfg.frameMs;
+          var avgZcr = evN ? evZsum / evN : 0;
+          inEvent = false;
+          if (evPeak >= cfg.coughPeakDb && dur >= cfg.coughMinMs && dur <= cfg.coughMaxMs &&
+              avgZcr >= cfg.coughZcrMin && (ts - lastCoughAt) >= cfg.coughCooldownMs) {
+            lastCoughAt = ts;
+            out.events.push({ type: 'coughLike', peakDelta: round1(evPeak), durationMs: dur, zcr: Math.round(avgZcr) });
+          }
+          if (dur >= cfg.loudMinMs && evPeak >= cfg.loudPeakDb && (ts - lastLoudAt) >= cfg.loudCooldownMs) {
+            lastLoudAt = ts;
+            out.events.push({ type: 'loudBurst', peakDelta: round1(evPeak), durationMs: dur, zcr: Math.round(avgZcr) });
+          }
+        }
+      }
+
+      out.floor = floor;
+      out.phase = phase;
+      out.delta = delta;
+      out.quiet = delta <= cfg.quietDeltaDb;
+      return out;
+    }
+
+    return {
+      feed: feed,
+      config: cfg,
+      getState: function () { return { floor: floor, phase: phase }; }
+    };
+  }
+
+  /* ---------- 마이크 엔진 ---------- */
+  var engine = null;
+
+  function mapError(e) {
+    var name = (e && e.name) || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') return 'denied';
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return 'nodevice';
+    if (name === 'NotReadableError' || name === 'TrackStartError') return 'busy';
+    return 'error';
+  }
+
+  function start(opts) {
+    opts = opts || {};
+    if (engine) return Promise.resolve({ ok: true, already: true });
+    var md = global.navigator && global.navigator.mediaDevices;
+    if (!md || !md.getUserMedia) {
+      return Promise.resolve({ ok: false, reason: (global.isSecureContext === false ? 'insecure' : 'unsupported') });
+    }
+
+    var constraints = {
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      video: false
+    };
+
+    return md.getUserMedia(constraints).catch(function (e1) {
+      var r = mapError(e1);
+      if (r === 'denied' || r === 'nodevice' || r === 'busy') {
+        var er = new Error((e1 && e1.message) || 'gum');
+        er.reason = r;
+        throw er;
+      }
+      /* 일부 기기는 처리 옵션을 거부할 수 있어 기본 설정으로 한 번 더 시도 */
+      return md.getUserMedia({ audio: true, video: false }).catch(function (e2) {
+        var e3 = new Error((e2 && e2.message) || 'gum');
+        e3.reason = mapError(e2);
+        throw e3;
+      });
+    }).then(function (stream) {
+      var AC = global.AudioContext || global.webkitAudioContext;
+      if (!AC) {
+        stopTracks(stream);
+        return { ok: false, reason: 'unsupported' };
+      }
+      var ctx;
+      try { ctx = new AC(); } catch (e) { stopTracks(stream); return { ok: false, reason: 'error' }; }
+      var resumeP = (ctx.state === 'suspended' && ctx.resume) ? ctx.resume().catch(function () {}) : Promise.resolve();
+      return resumeP.then(function () { return boot(ctx, stream, opts); });
+    }).catch(function (e) {
+      return { ok: false, reason: (e && e.reason) || mapError(e) };
+    });
+  }
+
+  function stopTracks(stream) {
+    try {
+      stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { /* noop */ } });
+    } catch (e) { /* noop */ }
+  }
+
+  function boot(ctx, stream, opts) {
+    var src = ctx.createMediaStreamSource(stream);
+    var analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0;
+    src.connect(analyser);
+    /* analyser 를 destination 에 연결하지 않는다 (소리 재생 없음) */
+
+    var buf = new Float32Array(analyser.fftSize);
+    var now0 = Date.now();
+    var h = createHeuristic(now0, CFG);
+    var stats = {
+      coughLike: 0, loudBurst: 0, db: null, zcr: 0, floor: null, delta: null,
+      phase: 'calibrating', quiet: false, audioState: ctx.state, elapsedMs: 0, sampleRate: ctx.sampleRate
+    };
+    var timer = null;
+    var lastAudioState = ctx.state;
+
+    engine = {
+      stream: stream,
+      ctx: ctx,
+      src: src,
+      analyser: analyser,
+      heuristic: h,
+      startedAt: now0,
+      getStats: function () { return stats; },
+      stop: stopEngine
+    };
+
+    ctx.onstatechange = function () {
+      if (ctx.state !== lastAudioState) {
+        lastAudioState = ctx.state;
+        stats.audioState = ctx.state;
+        if (opts.onState) opts.onState(ctx.state);
+      }
+    };
+
+    function tick() {
+      var ts = Date.now();
+      var res = null;
+      analyser.getFloatTimeDomainData(buf);
+      var sum = 0, cross = 0, prev = buf[0];
+      for (var i = 0; i < buf.length; i++) {
+        var x = buf[i];
+        sum += x * x;
+        if ((prev < 0 && x >= 0) || (prev >= 0 && x < 0)) cross++;
+        prev = x;
+      }
+      var rms = Math.sqrt(sum / buf.length);
+      /* dBFS, 하한 -80 dB (무음 프레임이 -140 dB로 튀지 않게) */
+      var db = Math.max(-80, 20 * Math.log10(Math.max(rms, 0.0001)));
+      var zcr = cross * (ctx.sampleRate / buf.length);
+
+      stats.db = db;
+      stats.zcr = zcr;
+      stats.audioState = ctx.state;
+      stats.elapsedMs = ts - now0;
+
+      if (ctx.state === 'running') {
+        res = h.feed(db, zcr, ts);
+        stats.floor = res.floor;
+        stats.delta = res.delta;
+        stats.phase = res.phase;
+        stats.quiet = !!res.quiet;
+        if (res.events.length) {
+          res.events.forEach(function (ev) {
+            if (ev.type === 'coughLike') stats.coughLike += 1;
+            else if (ev.type === 'loudBurst') stats.loudBurst += 1;
+          });
+          if (opts.onEvent) opts.onEvent(res.events, stats);
+        }
+      }
+      if (opts.onTick) opts.onTick(stats, res);
+    }
+
+    timer = setInterval(tick, CFG.frameMs);
+    tick();
+
+    function stopEngine() {
+      if (timer) clearInterval(timer);
+      timer = null;
+      try { ctx.onstatechange = null; } catch (e) { /* noop */ }
+      stopTracks(stream);
+      try { src.disconnect(); } catch (e) { /* noop */ }
+      try { analyser.disconnect(); } catch (e) { /* noop */ }
+      try {
+        var p = ctx.close();
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) { /* noop */ }
+      if (engine && engine.ctx === ctx) engine = null;
+    }
+
+    return { ok: true };
+  }
+
+  function stop() {
+    if (engine) engine.stop();
+    engine = null;
+  }
+
+  function isRunning() { return !!engine; }
+
+  function getStats() { return engine ? engine.getStats() : null; }
+
+  global.BamAudio = {
+    CFG: CFG,
+    createHeuristic: createHeuristic,
+    start: start,
+    stop: stop,
+    isRunning: isRunning,
+    getStats: getStats,
+    mapError: mapError
+  };
+})(window);
