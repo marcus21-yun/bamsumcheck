@@ -17,6 +17,7 @@ import threading
 import time
 import functools
 import http.server
+import urllib.parse
 from pathlib import Path
 
 os.environ["LD_LIBRARY_PATH"] = (
@@ -55,15 +56,19 @@ def count_forbidden(text):
 
 
 def static_scan():
-    s = {"forbidden": {}, "media_recorder": 0, "external_patterns": {}, "files": {}}
+    s = {"forbidden": {}, "media_recorder": 0, "external_patterns": {}, "fetch_calls": {}, "emails": {}, "files": {}}
     for rel in SERVED:
         txt = (ROOT / rel).read_text(encoding="utf-8")
         hits = count_forbidden(txt)
         if hits:
             s["forbidden"][rel] = hits
         s["media_recorder"] += len(re.findall(r"MediaRecorder", txt))
+        s["fetch_calls"][rel] = len(re.findall(r"\bfetch\s*\(", txt))
+        # 공개 저장소: 실제 개인 이메일 하드코딩 0 (예시 placeholder example@gmail.com 만 허용)
+        mails = [m for m in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", txt) if m != "example@gmail.com"]
+        if mails:
+            s["emails"][rel] = mails
         pats = {
-            "fetch(": len(re.findall(r"\bfetch\s*\(", txt)),
             "XMLHttpRequest": len(re.findall(r"XMLHttpRequest", txt)),
             "sendBeacon": len(re.findall(r"sendBeacon", txt)),
             "WebSocket": len(re.findall(r"WebSocket", txt)),
@@ -78,7 +83,11 @@ def static_scan():
     report["static"] = s
     check(not s["forbidden"], "정적 파일 금지어 0")
     check(s["media_recorder"] == 0, "MediaRecorder 0")
-    check(not s["external_patterns"], "외부 요청/Blob 패턴 0")
+    check(not s["external_patterns"], "외부 요청/Blob 패턴 0 (fetch 제외)")
+    # fetch 는 사용자가 직접 저장한 웹훅으로만 호출되는 js/app.js 한 곳뿐 (기본값은 외부 요청 0)
+    fc = s["fetch_calls"]
+    check(fc.get("js/app.js", 0) == 1 and all(v == 0 for k, v in fc.items() if k != "js/app.js"), "fetch 호출은 선택 웹훅 자동 발송 1곳에만")
+    check(not s["emails"], "공개 저장소에 개인 이메일 하드코딩 0")
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -509,7 +518,310 @@ def run():
         check(not dd["console_errors"] and not dd["page_errors"], "데스크톱 콘솔/페이지 오류 0")
         check(not ext4, "데스크톱 외부 요청 0")
         ctx4.close()
+
+        # ================= E. 왼쪽 배터리 게이지 · 초저조도 디밍 · 종료 요약 메일 =================
+        e = report["dim"] = {}
+        bm = p.chromium.launch(executable_path=EXE, args=[
+            "--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+
+        def rects_intersect(a, c):
+            return not (a["x"] + a["width"] <= c["x"] or c["x"] + c["width"] <= a["x"] or a["y"] + a["height"] <= c["y"] or c["y"] + c["height"] <= a["y"])
+
+        # --- E1. 배터리 방전(84%) mock · 홈 왼쪽 세로 게이지 · 초저조도 최저 · 탭 4초 밝게 · 종료 바로 ---
+        bat_init = """
+          Object.defineProperty(navigator, 'getBattery', { configurable: true, value: function () {
+            return Promise.resolve({ level: 0.84, charging: false, addEventListener: function(){}, onlevelchange: null, onchargingchange: null });
+          }});
+        """
+        ctxE, pageE, errsE = new_page(bm, 390, 844, mobile=True, init_script=bat_init)
+        pageE.goto(base, wait_until="load")
+        pageE.wait_for_timeout(600)
+        e["gauge_home"] = pageE.evaluate("""() => {
+          const g = document.getElementById('batteryGauge');
+          const gr = g.getBoundingClientRect();
+          const tr = document.querySelector('.batt-track').getBoundingClientRect();
+          const d = document.querySelector('#startBtn .sleep-disc').getBoundingClientRect();
+          return { left: gr.left, top: gr.top, right: gr.right, bottom: gr.bottom, w: gr.width, h: gr.height,
+                   trackW: tr.width, trackH: tr.height, disc: {x: d.x, y: d.y, width: d.width, height: d.height},
+                   text: g.innerText, fill: document.getElementById('battFill').style.height, opacity: parseFloat(getComputedStyle(g).opacity) };
+        }""")
+        gh = e["gauge_home"]
+        check(0.3 <= gh["opacity"] <= 0.7, f"홈 첫 화면에서 배터리 바 은은하게 보임(opacity {gh['opacity']})")
+        check(gh["trackH"] >= gh["trackW"] * 4, f"배터리 게이지 세로 바 형태: {gh['trackW']}x{gh['trackH']}")
+        check(gh["left"] < 30, f"배터리 게이지 왼쪽 가장자리 고정: left={gh['left']}")
+        check("잔량 84%" in gh["text"] and "예상 -28%" in gh["text"] and "추정치" in gh["text"], f"방전 잔량·예상 소모 추정치 문구: {gh['text']!r}")
+        check(gh["fill"] == "84%", f"배터리 채움 높이 84%: {gh['fill']!r}")
+        check(gh["right"] <= gh["disc"]["x"], f"홈 중앙 아이콘과 배터리 바 겹침 없음: {gh['right']} <= {gh['disc']['x']}")
+
+        pageE.click("#startBtn")
+        pageE.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        pageE.wait_for_timeout(1200)
+        e["bedside_dim"] = pageE.evaluate("""() => {
+          const bd = document.getElementById('bedside');
+          const ring = document.getElementById('bsRingWrap').getBoundingClientRect();
+          const g = document.getElementById('batteryGauge').getBoundingClientRect();
+          const ov = document.getElementById('dimOverlay');
+          const arc = document.getElementById('bsRingArc');
+          const ind = document.getElementById('dimIndicator');
+          return {
+            cls: bd.className, bg: getComputedStyle(bd).backgroundColor,
+            ovOpacity: parseFloat(getComputedStyle(ov).opacity), ovPE: getComputedStyle(ov).pointerEvents,
+            elapsedColor: getComputedStyle(document.getElementById('bsElapsed')).color,
+            arcStroke: getComputedStyle(arc).stroke,
+            indHidden: ind.hidden, indText: ind.innerText,
+            ring: {x: ring.x, y: ring.y, width: ring.width, height: ring.height},
+            gauge: {x: g.x, y: g.y, width: g.width, height: g.height}
+          };
+        }""")
+        d = e["bedside_dim"]
+        check("is-dim" in d["cls"], "최저 시작 → 야간 화면 is-dim")
+        check(d["bg"] == "rgb(0, 0, 0)", f"초저조도 배경 순검정 #000000: {d['bg']}")
+        check(abs(d["ovOpacity"] - 0.65) < 0.03, f"최저 딤 오버레이 opacity 0.65: {d['ovOpacity']}")
+        check(d["ovPE"] == "none", "딤 오버레이는 클릭을 막지 않음(pointer-events:none)")
+        check(d["elapsedColor"] not in ("rgb(255, 255, 255)", "rgb(143, 166, 191)"), f"경과 시간 글자 저조도 톤: {d['elapsedColor']}")
+        check(d["arcStroke"] == "rgb(53, 110, 99)", f"링 색 저조도 톤(#356E63): {d['arcStroke']}")
+        check((not d["indHidden"]) and "초저조도 켜짐" in d["indText"] and "화면 탭 시 잠깐 밝게" in d["indText"], f"초저조도 표시 문구: {d['indText']!r}")
+        check(not rects_intersect(d["gauge"], d["ring"]), f"390x844: 왼쪽 배터리 바 ↔ 중앙 원형 링 겹침 0")
+        pageE.screenshot(path=str(OUT / "local-dim-bedside.png"))
+
+        # 화면 한 번 탭 → 4초 동안 잠깐 밝게 → 다시 어둡게
+        pageE.mouse.click(195, 430)
+        pageE.wait_for_timeout(1000)
+        tl = pageE.evaluate("() => ({ lifted: document.getElementById('bedside').classList.contains('is-lifted'), op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity), ind: document.getElementById('dimIndicator').innerText })")
+        e["lifted"] = tl
+        check(tl["lifted"] and tl["op"] < 0.05, f"화면 탭 → 딤 오버레이 잠깐 풀림: op={tl['op']}")
+        check("잠깐 밝게" in tl["ind"], f"밝게 보는 중 표시: {tl['ind']!r}")
+        pageE.wait_for_timeout(4400)
+        back = pageE.evaluate("() => ({ lifted: document.getElementById('bedside').classList.contains('is-lifted'), op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity), ind: document.getElementById('dimIndicator').innerText })")
+        e["relifted"] = back
+        check((not back["lifted"]) and abs(back["op"] - 0.65) < 0.05, f"4초 뒤 다시 어둡게: op={back['op']}")
+        check("초저조도 켜짐" in back["ind"], "4초 뒤 표시 문구 복귀")
+
+        # 딤 상태에서 종료 버튼 첫 탭 → 바로 종료
+        pageE.click("#stopBtn")
+        pageE.wait_for_timeout(700)
+        e["stopped"] = pageE.evaluate("() => ({ hidden: document.getElementById('bedside').hidden, rec: BamApp.isRecording(), brief: !document.getElementById('briefBox').hidden })")
+        check(e["stopped"]["hidden"] and not e["stopped"]["rec"] and e["stopped"]["brief"], "딤 상태에서 종료 첫 탭으로 바로 종료")
+        stE = read_store(pageE)
+        sE = stE["night_sessions"][-1]
+        check(sE["status"] == "COMPLETED" and sE["interruptReason"] == "USER_STOP", "딤 상태 종료 세션 COMPLETED 저장")
+        check(not pageE.locator("#bedside").is_visible() or pageE.evaluate("() => !document.getElementById('bedside').classList.contains('is-dim')"), "종료 후 딤 클래스 해제")
+        pageE.wait_for_timeout(1200)
+        e["gauge_after_scroll"] = pageE.evaluate("() => ({ op: parseFloat(getComputedStyle(document.getElementById('batteryGauge')).opacity), y: window.scrollY })")
+        check(e["gauge_after_scroll"]["op"] < 0.1, f"홈 스크롤 후 배터리 바는 본문 위에 겹치지 않고 숨음: opacity={e['gauge_after_scroll']['op']}")
+
+        # 종료 브리핑: 📧 요약 메일 보내기 mailto (이메일 미저장 → 주소 비움 + 안내)
+        e["mail"] = pageE.evaluate("""() => {
+          const a = document.getElementById('briefMailBtn');
+          return { text: a.innerText.trim(), href: a.getAttribute('href'), hasHref: a.hasAttribute('href'),
+                   status: document.getElementById('briefMailStatus').innerText, visible: !document.getElementById('briefBox').hidden };
+        }""")
+        ml = e["mail"]
+        check("📧 요약 메일 보내기" in ml["text"], f"종료 브리핑 메일 버튼 문구: {ml['text']!r}")
+        check(ml["href"].startswith("mailto:?subject="), f"이메일 미저장 → mailto:?subject=…: {ml['href'][:40]!r}")
+        body_enc = ml["href"].split("body=", 1)[1] if "body=" in ml["href"] else ""
+        body_dec = urllib.parse.unquote(body_enc)
+        check("밤숨체크 베타 테스트 요약" in body_dec and "원본 음성 저장 0 B · 서버 전송 0 B" in body_dec, "mailto 본문에 베타 요약 인코딩 포함")
+        check("설정에서 받을 이메일을 저장해 두면" in ml["status"], f"이메일 미저장 힌트: {ml['status']!r}")
+        pageE.screenshot(path=str(OUT / "local-brief-mail.png"))
+        extE = [u for u in errsE["requests"] if not (u.startswith(base) or u.startswith("data:"))]
+        e["e1_external"] = extE
+        check(not extE, f"웹훅 비어 있으면 종료까지 외부 요청 0: {extE[:2]}")
+        check(not errsE["console"] and not errsE["pageerror"], f"배터리·딤 콘솔 오류 0 {errsE['console'][:2]} {errsE['pageerror'][:2]}")
+        ctxE.close()
+
+        # --- E2. 설정: 초저조도 토글·강도(최저/어둡게/보통) · 이메일·웹훅 입력 저장 (localStorage) ---
+        ctxS, pageS, errsS = new_page(b, 390, 844, mobile=True)
+        pageS.goto(base, wait_until="load")
+        pageS.wait_for_timeout(400)
+        pageS.click("#dockSettings")
+        pageS.wait_for_timeout(800)
+        e["settings_default"] = pageS.evaluate("""() => ({
+          toggle: document.getElementById('dimModeToggle').getAttribute('aria-checked'),
+          toggleOn: document.getElementById('dimModeToggle').classList.contains('is-on'),
+          toggleText: document.getElementById('dimModeToggle').innerText.trim(),
+          pills: Array.from(document.querySelectorAll('.dim-pill')).map(p => p.innerText.trim()),
+          pressed: Array.from(document.querySelectorAll('.dim-pill')).filter(p => p.getAttribute('aria-pressed') === 'true').map(p => p.innerText.trim()),
+          emailVal: document.getElementById('summaryEmail').value, emailType: document.getElementById('summaryEmail').type,
+          emailPh: document.getElementById('summaryEmail').getAttribute('placeholder'),
+          whVal: document.getElementById('summaryWebhook').value, whType: document.getElementById('summaryWebhook').type,
+          whPh: document.getElementById('summaryWebhook').getAttribute('placeholder')
+        })""")
+        sd = e["settings_default"]
+        check(sd["toggle"] == "true" and sd["toggleOn"] and sd["toggleText"] == "켜짐", "설정: 야간 초저조도 화면 기본 켜짐")
+        check(sd["pills"] == ["최저", "어둡게", "보통"] and sd["pressed"] == ["최저"], f"설정: 초저조도 강도 최저/어둡게/보통 (기본 최저): {sd['pills']} {sd['pressed']}")
+        check(sd["emailType"] == "email" and sd["emailVal"] == "" and sd["emailPh"] == "example@gmail.com", "설정: 종료 요약 이메일 입력칸 기본 비어 있음")
+        check(sd["whType"] == "url" and sd["whVal"] == "" and "script.google.com" in sd["whPh"], "설정: 선택 웹훅 URL 입력칸 기본 비어 있음")
+
+        pageS.click('.dim-pill[data-dimlevel="어둡게"]')
+        pageS.wait_for_timeout(200)
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.dimLevel')") == "어둡게", "초저조도 강도 ‘어둡게’ 저장")
+        pageS.click('.dim-pill[data-dimlevel="보통"]')
+        pageS.wait_for_timeout(150)
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.dimLevel')") == "보통", "초저조도 강도 ‘보통’ 저장")
+        pageS.reload(wait_until="load")
+        pageS.wait_for_timeout(300)
+        check(pageS.evaluate("() => BamApp.getDimLevel()") == "보통", "강도 새로고침 유지")
+
+        pageS.click("#dockSettings")
+        pageS.wait_for_timeout(700)
+        pageS.click("#dimModeToggle")
+        pageS.wait_for_timeout(200)
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.dimMode')") == "0" and pageS.get_attribute("#dimModeToggle", "aria-checked") == "false", "초저조도 토글 끄면 bamsum.dimMode=0")
+        pageS.reload(wait_until="load")
+        pageS.wait_for_timeout(300)
+        check(pageS.evaluate("() => BamApp.getDimMode()") is False and pageS.inner_text("#dimModeToggle") == "꺼짐", "토글 끔 상태 새로고침 유지")
+        pageS.click("#dimModeToggle")
+        pageS.wait_for_timeout(200)
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.dimMode')") == "1", "초저조도 토글 다시 켜면 bamsum.dimMode=1")
+
+        pageS.fill("#summaryEmail", "night-test@example.org")
+        pageS.wait_for_timeout(200)
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryEmail')") == "night-test@example.org", "요약 받을 이메일 localStorage 저장")
+        pageS.fill("#summaryWebhook", "https://script.google.com/macros/s/TEST123/exec")
+        pageS.wait_for_timeout(200)
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryWebhookUrl')") == "https://script.google.com/macros/s/TEST123/exec", "웹훅 URL localStorage 저장")
+        pageS.reload(wait_until="load")
+        pageS.wait_for_timeout(300)
+        e["settings_persist"] = pageS.evaluate("() => ({ e: document.getElementById('summaryEmail').value, w: document.getElementById('summaryWebhook').value })")
+        check(e["settings_persist"]["e"] == "night-test@example.org" and e["settings_persist"]["w"] == "https://script.google.com/macros/s/TEST123/exec", "이메일·웹훅 새로고침 유지")
+        pageS.fill("#summaryWebhook", "")
+        pageS.wait_for_timeout(150)
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryWebhookUrl')") is None, "웹훅 비우면 저장값 제거(기본 외부 요청 0)")
+        check(not errsS["console"] and not errsS["pageerror"], f"설정 콘솔 오류 0 {errsS['console'][:2]} {errsS['pageerror'][:2]}")
+        ctxS.close()
+
+        # --- E3. 충전 중 + 초저조도 꺼짐: 충전 표시 · 딤 미적용 ---
+        off_init = """
+          localStorage.setItem('bamsum.dimMode', '0');
+          Object.defineProperty(navigator, 'getBattery', { configurable: true, value: function () {
+            return Promise.resolve({ level: 0.5, charging: true, addEventListener: function(){}, onlevelchange: null, onchargingchange: null });
+          }});
+        """
+        ctxF, pageF, errsF = new_page(bm, 390, 844, mobile=True, init_script=off_init)
+        pageF.goto(base, wait_until="load")
+        pageF.wait_for_timeout(500)
+        e["charging"] = pageF.evaluate("""() => ({
+          text: document.getElementById('batteryGauge').innerText, fill: document.getElementById('battFill').style.height,
+          boltHidden: document.getElementById('battBolt').hidden, chargingCls: document.getElementById('batteryGauge').classList.contains('is-charging')
+        })""")
+        ch = e["charging"]
+        check("잔량 50%" in ch["text"] and "충전 중" in ch["text"], f"충전 중 표시: {ch['text']!r}")
+        check(ch["fill"] == "50%" and (not ch["boltHidden"]) and ch["chargingCls"], "충전 중: 채움 50% + 번개 표시")
+        pageF.click("#startBtn")
+        pageF.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        pageF.wait_for_timeout(900)
+        e["dim_off"] = pageF.evaluate("""() => ({
+          cls: document.getElementById('bedside').className, bg: getComputedStyle(document.getElementById('bedside')).backgroundColor,
+          op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity), indHidden: document.getElementById('dimIndicator').hidden,
+          toggle: BamApp.getDimMode()
+        })""")
+        do = e["dim_off"]
+        check(do["toggle"] is False, "초저조도 끔으로 시작")
+        check("is-dim" not in do["cls"] and do["bg"] != "rgb(0, 0, 0)" and do["op"] < 0.05 and do["indHidden"], f"초저조도 끔 → 딤 미적용: bg={do['bg']} op={do['op']}")
+        pageF.click("#stopBtn")
+        pageF.wait_for_timeout(400)
+        ctxF.close()
+
+        # --- E4. getBattery 미지원: 잔량을 지어내지 않고 ‘충전기 권장 · 추정 -N%’ ---
+        no_bat = "Object.defineProperty(navigator, 'getBattery', { configurable: true, value: undefined });"
+        ctxN, pageN, errsN = new_page(b, 390, 844, mobile=True, init_script=no_bat)
+        pageN.goto(base, wait_until="load")
+        pageN.wait_for_timeout(500)
+        e["fallback"] = pageN.evaluate("""() => ({ text: document.getElementById('batteryGauge').innerText, fill: document.getElementById('battFill').style.height,
+          unknown: document.getElementById('batteryGauge').classList.contains('is-unknown'), boltHidden: document.getElementById('battBolt').hidden, info: BamApp.getBatteryInfo() })""")
+        fb = e["fallback"]
+        check("충전기 권장" in fb["text"] and "추정 -28%" in fb["text"], f"미지원 → 충전기 권장 · 추정 -28%: {fb['text']!r}")
+        check("잔량" not in fb["text"] and fb["fill"] == "0%" and fb["unknown"] and fb["boltHidden"], "미지원 → 가짜 잔량 % 없음(채움 0%)")
+        pageN.click("#dockSettings")
+        pageN.wait_for_timeout(700)
+        pageN.click('.target-pill[data-hours="6"]')
+        pageN.wait_for_timeout(200)
+        check("추정 -21%" in pageN.inner_text("#batteryGauge"), f"권장 수면 6시간 → 추정 -21% 반영: {pageN.inner_text('#batteryGauge')!r}")
+        ctxN.close()
+
+        # --- E5. 선택 웹훅 저장 시: 종료 → 자동 POST + 요약 메일 보내기 mailto(저장 이메일) ---
+        ctxW, pageW, errsW = new_page(bm, 390, 844, mobile=True)
+        captured = []
+        def on_webhook(route):
+            req = route.request
+            captured.append({"url": req.url, "method": req.method, "post": req.post_data, "ct": req.headers.get("content-type", "")})
+            route.fulfill(status=200, content_type="text/plain", body="ok")
+        pageW.route("https://script.google.com/**", on_webhook)
+        pageW.goto(base, wait_until="load")
+        pageW.wait_for_timeout(400)
+        pageW.evaluate("() => { localStorage.setItem('bamsum.summaryWebhookUrl', 'https://script.google.com/macros/s/TEST123/exec'); localStorage.setItem('bamsum.summaryEmail', 'night-test@example.org'); }")
+        pageW.reload(wait_until="load")
+        pageW.wait_for_timeout(400)
+        pageW.click("#startBtn")
+        pageW.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        pageW.wait_for_timeout(700)
+        pageW.click("#stopBtn")
+        pageW.wait_for_timeout(900)
+        e["webhook"] = {"captured": captured}
+        check(len(captured) == 1 and captured[0]["method"] == "POST" and captured[0]["url"] == "https://script.google.com/macros/s/TEST123/exec", f"웹훅 저장 시 종료 → 자동 POST 1회: {captured[:1]}")
+        if captured:
+            check("text/plain" in captured[0]["ct"].lower(), f"Content-Type text/plain (CORS 프리플라이트 회피): {captured[0]['ct']!r}")
+            try:
+                pj = json.loads(captured[0]["post"] or "{}")
+            except Exception:
+                pj = {}
+            e["webhook_payload"] = {k: (str(v)[:120] if k != "body" else str(v)[:200]) for k, v in pj.items()}
+            check(all(k in pj for k in ("subject", "body", "summary", "sentAt")), "웹훅 payload {subject, body, summary, sentAt}")
+            check("밤숨체크 베타 테스트 요약" in str(pj.get("body", "")) and "원본 음성 저장 0 B" in str(pj.get("summary", "")), "웹훅 본문에 종료 요약 포함")
+        e["webhook_status"] = pageW.inner_text("#briefMailStatus")
+        check("요약 메일 자동 발송 요청됨" in e["webhook_status"], f"자동 발송 상태 문구: {e['webhook_status']!r}")
+        href2 = pageW.get_attribute("#briefMailBtn", "href") or ""
+        check(href2.startswith("mailto:night-test%40example.org?") or href2.startswith("mailto:night-test@example.org?"), f"저장 이메일로 mailto 채움: {href2[:48]!r}")
+        body2 = urllib.parse.unquote(href2.split("body=", 1)[1]) if "body=" in href2 else ""
+        check("밤숨체크 베타 테스트 요약" in body2 and "기침 유사 총계" in body2 and "원본 음성 저장 0 B · 서버 전송 0 B" in body2, "mailto 본문에 종료 요약 전체 포함")
+        check(not errsW["console"] and not errsW["pageerror"], f"웹훅 콘솔 오류 0 {errsW['console'][:2]} {errsW['pageerror'][:2]}")
+        ctxW.close()
+
+        # --- E6. 웹훅 URL이 https가 아니면 자동 발송하지 않음 ---
+        ctxH, pageH, errsH = new_page(bm, 390, 844, mobile=True)
+        capturedH = []
+        pageH.route("**/*", lambda r: (capturedH.append(r.request.url), r.continue_()) if not r.request.url.startswith(base) else r.continue_())
+        pageH.goto(base, wait_until="load")
+        pageH.wait_for_timeout(400)
+        pageH.evaluate("() => localStorage.setItem('bamsum.summaryWebhookUrl', 'http://insecure.example.org/hook')")
+        pageH.reload(wait_until="load")
+        pageH.wait_for_timeout(400)
+        pageH.click("#startBtn")
+        pageH.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+        pageH.wait_for_timeout(600)
+        pageH.click("#stopBtn")
+        pageH.wait_for_timeout(700)
+        e["insecure_ext"] = [u for u in capturedH if not u.startswith(base)]
+        check(not e["insecure_ext"], f"https 아닌 웹훅은 자동 발송 안 함: {e['insecure_ext'][:2]}")
+        ctxH.close()
+
+        # --- E7. ?webhook=<encoded https url> 쿼리로 저장 + 주소창에서 즉시 제거 -------------
+        ctxQ, pageQ, errsQ = new_page(b, 390, 844, mobile=True)
+        q_url = "https://script.google.com/macros/s/PARAMTEST/exec"
+        pageQ.goto(base + "?start=1&webhook=" + urllib.parse.quote(q_url, safe=""), wait_until="load")
+        pageQ.wait_for_timeout(500)
+        e["param"] = pageQ.evaluate("""() => ({ saved: localStorage.getItem('bamsum.summaryWebhookUrl'), search: location.search,
+          href: location.pathname + location.search, input: document.getElementById('summaryWebhook').value,
+          toast: (document.getElementById('toast') && !document.getElementById('toast').hidden) ? document.getElementById('toast').innerText : '' })""")
+        qp = e["param"]
+        check(qp["saved"] == q_url, f"?webhook= → localStorage 저장: {qp['saved']!r}")
+        check("webhook" not in qp["search"], f"주소창에서 webhook 파라미터 즉시 제거: {qp['search']!r}")
+        check(qp["input"] == q_url, "설정 입력칸에 저장된 웹훅 URL 반영")
+        check("자동 메일 발송 주소가 이 기기에 저장됐어요" in qp["toast"], f"저장 토스트 문구: {qp['toast']!r}")
+        ctxQ.close()
+        ctxQ2, pageQ2, errsQ2 = new_page(b, 390, 844, mobile=True)
+        pageQ2.goto(base + "?webhook=" + urllib.parse.quote("http://insecure.example.org/hook", safe=""), wait_until="load")
+        pageQ2.wait_for_timeout(400)
+        check(pageQ2.evaluate("() => localStorage.getItem('bamsum.summaryWebhookUrl')") is None, "?webhook= 이 https가 아니면 저장 안 함")
+        ctxQ2.close()
+        ctxQ3, pageQ3, errsQ3 = new_page(b, 390, 844, mobile=True)
+        pageQ3.goto(base, wait_until="load")
+        pageQ3.wait_for_timeout(400)
+        check(pageQ3.evaluate("() => localStorage.getItem('bamsum.summaryWebhookUrl')") is None, "?webhook= 없으면 저장값 없음(외부 요청 0 유지)")
+        ctxQ3.close()
         b.close()
+        bm.close()
 
     srv.shutdown()
     report["ok"] = len(report["errors"]) == 0

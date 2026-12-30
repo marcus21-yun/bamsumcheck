@@ -51,7 +51,11 @@ for rel in FILES:
     check("MediaRecorder" not in t, f"MediaRecorder 0: {rel}")
     check(not re.search(r"(?:src|href)\s*=\s*[\"']https?://", t), f"external src/href 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
-check('?v=20261231b' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20261231b")
+check('?v=20261231c' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20261231c")
+for rel in FILES:
+    t = (ROOT / rel).read_text(encoding="utf-8")
+    mails = [m for m in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", t) if m != "example@gmail.com"]
+    check(not mails, f"개인 이메일 하드코딩 0: {rel}")
 
 mf = json.loads((ROOT / "manifest.webmanifest").read_text(encoding="utf-8"))
 check(mf["start_url"].endswith("?start=1"), "manifest start_url ?start=1")
@@ -399,6 +403,69 @@ with sync_playwright() as p:
     check(s6["interruptReason"] == "PAGE_CLOSED" and isinstance(s6.get("interruptedAt"), (int, float)), "복구 세션 interruptedAt 저장")
     page.click("#recoverRestartBtn"); page.wait_for_timeout(1200)
     check(page.locator("#bedside").is_visible() and page.evaluate("() => BamApp.isRecording()") is True, "복구 알림 다시 시작 → 새 세션 시작")
+    ctx.close()
+
+    # ---- I. 왼쪽 배터리 바 · 초저조도 디밍 · 종료 요약 메일 ----
+    bat_init = """
+      Object.defineProperty(navigator, 'getBattery', { configurable: true, value: function () {
+        return Promise.resolve({ level: 0.84, charging: false, addEventListener: function(){}, onlevelchange: null, onchargingchange: null });
+      }});
+    """
+    ctx, page, errs = new_ctx(b2, init_script=bat_init)
+    page.goto(base, wait_until="load"); page.wait_for_timeout(700)
+    g = page.evaluate("""() => {
+      const g = document.getElementById('batteryGauge'), r = g.getBoundingClientRect();
+      const t = document.querySelector('.batt-track').getBoundingClientRect();
+      const d = document.querySelector('#startBtn .sleep-disc').getBoundingClientRect();
+      return { left: r.left, right: r.right, tw: t.width, th: t.height, text: g.innerText, fill: document.getElementById('battFill').style.height, discX: d.x };
+    }""")
+    report["battery_home"] = g
+    check(g["th"] >= g["tw"] * 4 and g["left"] < 30, "배터리 바 왼쪽 세로형")
+    check("잔량 84%" in g["text"] and "예상 -28%" in g["text"] and "추정치" in g["text"] and g["fill"] == "84%", f"배터리 잔량/예상/추정치: {g['text']!r}")
+    check(g["right"] <= g["discX"], "홈 중앙 잠자기 아이콘과 겹침 없음")
+    page.click("#dockSettings"); page.wait_for_timeout(800)
+    check(page.get_attribute("#dimModeToggle", "aria-checked") == "true" and page.inner_text("#dimModeToggle").strip() == "켜짐", "설정: 야간 초저조도 기본 켜짐")
+    check([p.strip() for p in page.locator(".dim-pill").all_inner_texts()] == ["최저", "어둡게", "보통"], "설정: 초저조도 최저/어둡게/보통")
+    check(page.get_attribute('.dim-pill[data-dimlevel="최저"]', "aria-pressed") == "true", "설정: 초저조도 기본 최저")
+    check(page.input_value("#summaryEmail") == "" and page.get_attribute("#summaryEmail", "type") == "email", "설정: 요약 받을 이메일 기본 비어 있음")
+    check(page.input_value("#summaryWebhook") == "" and page.get_attribute("#summaryWebhook", "type") == "url", "설정: 웹훅 URL 기본 비어 있음")
+    page.fill("#summaryEmail", "night-test@example.org"); page.wait_for_timeout(150)
+    check(page.evaluate("() => localStorage.getItem('bamsum.summaryEmail')") == "night-test@example.org", "이메일 localStorage 저장")
+    page.click('.dim-pill[data-dimlevel="어둡게"]'); page.wait_for_timeout(150)
+    check(page.evaluate("() => localStorage.getItem('bamsum.dimLevel')") == "어둡게", "초저조도 강도 저장")
+    page.click('.dim-pill[data-dimlevel="최저"]'); page.wait_for_timeout(150)
+    page.click("#dockStart"); page.wait_for_timeout(800)
+    page.click("#startBtn"); page.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+    page.wait_for_timeout(1200)
+    bd = page.evaluate("""() => {
+      const bd = document.getElementById('bedside');
+      const ring = document.getElementById('bsRingWrap').getBoundingClientRect();
+      const g = document.getElementById('batteryGauge').getBoundingClientRect();
+      return { cls: bd.className, bg: getComputedStyle(bd).backgroundColor, op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity),
+               ind: document.getElementById('dimIndicator').innerText, indHidden: document.getElementById('dimIndicator').hidden,
+               overlap: !(g.right <= ring.x || ring.right <= g.left || g.bottom <= ring.y || ring.bottom <= g.top), ringX: ring.x, gRight: g.right };
+    }""")
+    report["bedside_dim"] = bd
+    check("is-dim" in bd["cls"] and bd["bg"] == "rgb(0, 0, 0)", f"초저조도 시작 → OLED #000: {bd['bg']}")
+    check(abs(bd["op"] - 0.65) < 0.03, f"최저 오버레이 0.65: {bd['op']}")
+    check((not bd["indHidden"]) and "초저조도 켜짐" in bd["ind"], "초저조도 표시 문구")
+    check(not bd["overlap"], f"배터리 바 ↔ 원형 링 겹침 0: right={bd['gRight']} ringX={bd['ringX']}")
+    page.screenshot(path=str(OUT / "local-battery-dim-bedside.png"))
+    page.mouse.click(195, 430); page.wait_for_timeout(1000)
+    check(page.evaluate("() => document.getElementById('bedside').classList.contains('is-lifted') && parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity) < 0.05"), "화면 탭 → 잠깐 밝게")
+    page.click("#stopBtn"); page.wait_for_timeout(700)
+    check(page.locator("#bedside").is_hidden() and page.locator("#briefBox").is_visible(), "딤 상태 종료 첫 탭으로 바로 종료 · 브리핑")
+    bm = page.evaluate("""() => { const a = document.getElementById('briefMailBtn'); return { text: a.innerText.trim(), href: a.getAttribute('href') }; }""")
+    report["brief_mail"] = {"text": bm["text"], "href_head": bm["href"][:60]}
+    check("📧 요약 메일 보내기" in bm["text"], "종료 브리핑 요약 메일 버튼")
+    check(bm["href"].startswith("mailto:night-test%40example.org?") and "body=" in bm["href"] and "subject=" in bm["href"], f"mailto href 인코딩: {bm['href'][:60]!r}")
+    import urllib.parse as _up
+    _body = _up.unquote(bm["href"].split("body=", 1)[1]) if "body=" in bm["href"] else ""
+    report["brief_mail"]["body_head"] = _body[:120]
+    check("밤숨체크 베타 테스트 요약" in _body and "원본 음성 저장 0 B · 서버 전송 0 B" in _body, "mailto 본문에 요약 포함(디코딩 확인)")
+    ext = [u for u in errs["requests"] if not u.startswith(base) and not u.startswith("data:")]
+    check(not ext, f"웹훅 비어 있으면 외부 요청 0: {ext[:2]}")
+    check(not errs["console"] and not errs["pageerror"], f"배터리·딤·메일 콘솔 오류 0 {errs['console'][:2]} {errs['pageerror'][:2]}")
     ctx.close()
     b.close(); b2.close()
 
