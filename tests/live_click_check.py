@@ -28,9 +28,9 @@ def check(c, m):
 
 # 1) 정적 배포 확인: HTML 에 새 캐시 버전, CSS/JS 200
 html = urllib.request.urlopen(URL, timeout=20).read().decode("utf-8", "replace")
-res["html_version_b"] = html.count("?v=20261231d")
-check("?v=20261231d" in html, "live html ?v=20261231d")
-for path in ["css/app.css?v=20261231d", "js/app.js?v=20261231d", "js/detector.js?v=20261231d"]:
+res["html_version_b"] = html.count("?v=20261231e")
+check("?v=20261231e" in html, "live html ?v=20261231e")
+for path in ["css/app.css?v=20261231e", "js/app.js?v=20261231e", "js/detector.js?v=20261231e"]:
     try:
         r = urllib.request.urlopen(URL + path, timeout=20)
         check(r.status == 200, f"live 200 {path}")
@@ -70,7 +70,7 @@ with sync_playwright() as p:
     pg2.on("request", lambda r: reqs2.append(r.url))
     pg2.goto(URL, wait_until="load"); pg2.wait_for_timeout(500)
     pg2.click("#startBtn")
-    pg2.wait_for_selector("#bedside:not([hidden])", timeout=6000)
+    pg2.wait_for_selector("body.is-recording", timeout=6000)
     pg2.wait_for_timeout(700)
     res["bedside"] = {
         "rec": pg2.evaluate("() => BamApp.isRecording()"),

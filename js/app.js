@@ -116,6 +116,7 @@
     });
     var echo = el('micSensEcho');
     if (echo) echo.textContent = SENS_LABEL[micSensitivity] || '보통';
+    if (!rec) setText(el('bsCal'), '배경 소음 — dB · 대기 중 · 민감도 ' + (SENS_LABEL[micSensitivity] || '보통'));
   }
 
   function setMicSensitivity(v) {
@@ -139,7 +140,7 @@
   function renderBattery() {
     var gauge = el('batteryGauge');
     if (!gauge) return;
-    var fill = el('battFill'), bolt = el('battBolt'), pct = el('battPct'), eta = el('battEta');
+    var fill = el('battFill'), bolt = el('battBolt'), pct = el('battPct'), eta = el('battEta'), eta2 = el('battEta2');
     var est = batteryEstimatePct();
     var live = battery.supported === true && typeof battery.level === 'number';
     gauge.classList.toggle('is-unknown', !live);
@@ -151,12 +152,14 @@
       gauge.classList.toggle('is-low', lv <= 20 && !battery.charging);
       if (battery.charging) {
         setText(pct, '잔량 ' + lv + '%');
-        setText(eta, '충전 중 · 추정 -' + est + '%');
+        setText(eta, '충전기 연결됨 · ' + lv + '% 유지');
+        setText(eta2, '충전 중 (방전 시 추정 -' + est + '%)');
       } else {
         setText(pct, '잔량 ' + lv + '%');
         setText(eta, '예상 -' + est + '% · 추정치');
+        setText(eta2, '');
       }
-      gauge.setAttribute('aria-label', '배터리 ' + (battery.charging ? '충전 중, 잔량 ' : '잔량 ') + lv + '% · 권장 수면 ' + targetHours + '시간 예상 소모 -' + est + '% 추정치');
+      gauge.setAttribute('aria-label', '배터리 ' + (battery.charging ? '충전기 연결됨, ' + lv + '% 유지, 충전 중, 잔량 ' : '잔량 ') + lv + '% · 권장 수면 ' + targetHours + '시간 예상 소모 -' + est + '% 추정치');
     } else {
       /* getBattery()를 지원하지 않는 브라우저: 잔량을 지어내지 않고 충전기 권장 + 추정 소모만 표시 */
       if (fill) fill.style.height = '0%';
@@ -164,6 +167,7 @@
       gauge.classList.remove('is-low');
       setText(pct, '충전기 권장');
       setText(eta, '추정 -' + est + '%');
+      setText(eta2, '');
       gauge.setAttribute('aria-label', '배터리 잔량을 읽을 수 없는 브라우저예요. 충전기 권장 · 권장 수면 ' + targetHours + '시간 예상 소모 -' + est + '% 추정치');
     }
   }
@@ -252,48 +256,40 @@
 
   function dimActive() { return !!(rec && dimModeOn); }
 
+  function scaffoldOn() { return document.body.classList.contains('is-recording'); }
+
+  /* 초저조도: body.dim-active + 전체 오버레이 #dimOverlay 톤만 바꾼다 (좌표·크기·레이아웃 무변경) */
   function applyBedsideDim() {
-    var b = el('bedside');
-    if (!b) return;
-    b.classList.toggle('is-dim', dimModeOn);
-    b.classList.remove('is-lifted');
-    b.style.setProperty('--dim-o', dimModeOn ? String(DIM_LEVELS[dimLevel] || 0.65) : '0');
-    document.body.classList.toggle('dim-active', dimModeOn);
+    var on = !!dimModeOn;
+    document.body.classList.toggle('dim-active', on);
     document.body.classList.remove('dim-lifted');
+    document.body.style.setProperty('--dim-o', on ? String(DIM_LEVELS[dimLevel] || 0.65) : '0');
     clearTimeout(dimLiftTimer);
     var ind = el('dimIndicator');
     if (ind) {
-      ind.hidden = !dimModeOn;
-      if (dimModeOn) setText(ind, '초저조도 켜짐 · 화면 탭 시 잠깐 밝게');
+      ind.hidden = !on;
+      if (on) setText(ind, '초저조도 켜짐 · 화면 탭 시 잠깐 밝게');
     }
   }
 
   function clearBedsideDim() {
-    var b = el('bedside');
-    if (b) {
-      b.classList.remove('is-dim');
-      b.classList.remove('is-lifted');
-      try { b.style.removeProperty('--dim-o'); } catch (e) { /* noop */ }
-    }
     document.body.classList.remove('dim-active');
     document.body.classList.remove('dim-lifted');
+    try { document.body.style.removeProperty('--dim-o'); } catch (e) { /* noop */ }
     clearTimeout(dimLiftTimer);
     var ind = el('dimIndicator');
     if (ind) ind.hidden = true;
   }
 
   function liftDim() {
-    var b = el('bedside');
-    if (!b || !b.classList.contains('is-dim')) return;
-    b.classList.add('is-lifted');
+    if (!dimActive()) return;
     document.body.classList.add('dim-lifted');
     var ind = el('dimIndicator');
     if (ind) { ind.hidden = false; setText(ind, '잠깐 밝게 보는 중 · 4초 뒤 다시 어두워져요'); }
     clearTimeout(dimLiftTimer);
     dimLiftTimer = setTimeout(function () {
-      b.classList.remove('is-lifted');
       document.body.classList.remove('dim-lifted');
-      if (ind && b.classList.contains('is-dim')) setText(ind, '초저조도 켜짐 · 화면 탭 시 잠깐 밝게');
+      if (ind && dimActive()) setText(ind, '초저조도 켜짐 · 화면 탭 시 잠깐 밝게');
     }, 4000);
   }
 
@@ -416,8 +412,7 @@
 
   function buildRingTicks() {
     var cfgs = [
-      { g: el('ringTicks'), cx: 140, rIn: 127, rOut: 135 },
-      { g: el('bsRingTicks'), cx: 84, rIn: 77, rOut: 82 }
+      { g: el('ringTicks'), cx: 84, rIn: 77, rOut: 82 }
     ];
     cfgs.forEach(function (c) {
       if (!c.g) return;
@@ -461,14 +456,14 @@
   }
 
   function updateSleepRing(elapsedMs) {
-    if (!el('bsRingArc')) return;
+    var arc = el('homeRingArc');
+    if (!arc) return;
     var total = (rec && rec.targetMs) ? rec.targetMs : targetHours * 3600000;
     var remain = Math.max(0, total - Math.max(0, elapsedMs));
     var done = remain <= 0;
     var frac = total > 0 ? remain / total : 0;
-    var arc = el('bsRingArc');
-    if (arc) arc.style.strokeDashoffset = done ? '0' : String(((1 - frac) * 100).toFixed(3));
-    var wrap = el('bsRingWrap');
+    arc.style.strokeDashoffset = done ? '0' : String(((1 - frac) * 100).toFixed(3));
+    var wrap = el('ring');
     if (wrap) wrap.classList.toggle('is-done', done);
     setText(el('bsRingK'), done ? '권장 수면 완료' : '남은 권장 수면');
     setText(el('bsRemain'), fmtHMS(remain));
@@ -879,7 +874,7 @@
 
   /* ================== 예시 / 초기화 / 수동 ================== */
   function onDemoClick() {
-    if (rec) return;
+    if (rec) { showToast('측정 중에는 기록을 바꿀 수 없어요. 측정을 끝낸 뒤 다시 눌러 주세요.'); return; }
     if (S.hasRealRecords(state)) {
       var ok = global.confirm('이 기기에 실제 측정 기록이 있어요. 예시 데이터로 바꾸면 지금 기록은 사라져요. 계속할까요?');
       if (!ok) return;
@@ -893,7 +888,7 @@
   }
 
   function onResetClick() {
-    if (rec) return;
+    if (rec) { showToast('측정 중에는 기록을 지울 수 없어요. 측정을 끝낸 뒤 다시 눌러 주세요.'); return; }
     var has = state.night_sessions.length > 0 || state.morning_checks.length > 0;
     if (has && !global.confirm('이 기기의 밤 기록·아침 체크를 모두 지울까요? 되돌릴 수 없어요.')) return;
     S.clearAll();
@@ -1080,7 +1075,8 @@
   }
 
   function onStartClick() {
-    if (rec) { stopNight(); return; }
+    /* 측정 중이거나 중단 알림 화면이면 중앙 원형 버튼은 ■ 종료 — 종료 정리·브리핑으로 간다 */
+    if (rec || scaffoldOn()) { stopNight(); return; }
     startNightCheck({ from: 'home' });
   }
 
@@ -1244,13 +1240,43 @@
     }
   }
 
-  /* ---------- 야간 화면 ---------- */
+  /* ---------- 야간 화면(단일 고정 뼈대) ---------- */
+  function sensLabel() { return SENS_LABEL[micSensitivity] || '보통'; }
+  function idleCalText() { return '배경 소음 — dB · 대기 중 · 민감도 ' + sensLabel(); }
+
+  /* 대기 화면: 중앙 원 아래 고정 영역에 같은 높이의 플레이스홀더를 둔다 (레이아웃 점프 0) */
+  function resetScopeIdle() {
+    setText(el('bsCough'), '—');
+    setText(el('bsLoud'), '—');
+    setText(el('bsDelta'), '배경 대비 — dB');
+    setText(el('bsFloor'), '배경 — dB');
+    setText(el('bsCal'), idleCalText());
+    setText(el('bsElapsed'), '00:00:00');
+    setText(el('bsClock'), fmtHM(new Date()));
+    setText(el('bsWake'), '');
+    var wk = el('bsWake'); if (wk) wk.className = 'bs-wake';
+    var fill = el('bsMeterFill');
+    if (fill) { fill.__v = '0.00'; fill.style.transform = 'scaleX(0)'; fill.classList.remove('hot'); }
+    var au = el('bsAudio'); if (au) au.hidden = true;
+    var al = el('bsAlert'); if (al) al.hidden = true;
+    var wp = el('ring');
+    if (wp) wp.classList.remove('is-done');
+    var arc = el('homeRingArc');
+    if (arc) { arc.style.strokeDashoffset = '0'; }
+    clearRingDots();
+    setText(el('bsRemain'), fmtHMS(targetHours * 3600000));
+    setText(el('bsRingK'), '남은 권장 수면');
+    setText(el('bsTargetLabel'), '권장 수면 ' + targetHours + '시간');
+  }
+
   function updateStartButtonState() {
     var b = el('startBtn');
     var label = el('startBtnText');
-    var active = !!rec;
+    var active = !!rec || scaffoldOn();
     if (label) label.textContent = active ? '종료' : '시작';
     if (b) b.setAttribute('aria-label', active ? '밤숨체크 종료' : '오늘 밤 체크 시작');
+    var dl = el('dockStartLabel');
+    if (dl) dl.textContent = (active || scaffoldOn()) ? '측정' : '시작';
   }
 
   function showStartBanner(text) {
@@ -1263,45 +1289,44 @@
   }
 
   function openBedside() {
-    var b = el('bedside');
-    if (!b) return;
-    b.hidden = false;
-    document.body.style.overflow = 'hidden';
-    document.body.classList.add('bedside-on');
-    document.body.classList.remove('home-top');
     var tm = !!(rec && rec.testMode);
+    document.body.style.overflow = 'hidden';
+    document.body.classList.add('is-recording', 'bedside-on');
+    document.body.classList.remove('drawer-open', 'home-top');
+    try { global.scrollTo(0, 0); } catch (e) { /* noop */ }
     setText(el('bsBrandText'), tm ? '밤숨체크 · 화면 테스트' : '밤숨체크 · 측정 중');
     setText(el('bsZero'), tm ? '마이크 없음 (화면 테스트)' : '원본 음성 0 B');
-    var d = new Date();
-    setText(el('bsClock'), fmtHM(d));
+    setText(el('bsClock'), fmtHM(new Date()));
     setText(el('bsElapsed'), '00:00:00');
     setText(el('bsCough'), tm ? '—' : '0');
     setText(el('bsLoud'), tm ? '—' : '0');
     setText(el('bsDelta'), tm ? '마이크 없음 · 소리 측정 안 함' : '배경 소음 보정 중…');
-    setText(el('bsFloor'), '');
-    setText(el('bsCal'), tm ? '화면 테스트 모드 — 어두운 야간 화면만 확인해요' : '배경 소음 보정 중… (5초)');
+    setText(el('bsFloor'), tm ? '' : '배경 — dB');
+    setText(el('bsCal'), tm ? '화면 테스트 모드 — 어두운 화면만 확인해요 · 민감도 ' + sensLabel() : '배경 소음 보정 중… (5초) · 민감도 ' + sensLabel());
     var fill = el('bsMeterFill');
     if (fill) { fill.__v = '0.00'; fill.style.transform = 'scaleX(0)'; fill.classList.remove('hot'); }
     var au = el('bsAudio'); if (au) au.hidden = true;
     var al = el('bsAlert'); if (al) al.hidden = true;
     setText(el('stopBtnLabel'), '종료');
-    var sb = el('stopBtn');
-    if (sb) { sb.disabled = false; try { sb.focus({ preventScroll: true }); } catch (e) { sb.focus(); } }
     clearRingDots();
     if (rec && rec.ringMarkers && rec.ringMarkers.length) rec.ringMarkers.forEach(renderRingMarker);
     updateSleepRing(0);
     updateStartButtonState();
+    updateWakeUi();
     applyBedsideDim();
+    setDockActive('dockStart');
+    var sb = el('startBtn');
+    if (sb) { sb.disabled = false; try { sb.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
   }
 
   function closeBedside() {
-    var b = el('bedside');
-    if (b) b.hidden = true;
+    document.body.classList.remove('is-recording', 'bedside-on', 'drawer-open');
     document.body.style.overflow = '';
-    document.body.classList.remove('bedside-on');
     clearBedsideDim();
-    updateBattHomeVisibility();
+    resetScopeIdle();
     updateStartButtonState();
+    updateBattHomeVisibility();
+    setDockActive('dockStart');
     var st = el('startBtn');
     if (st) { try { st.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
   }
@@ -1315,10 +1340,10 @@
     var fill = el('bsMeterFill');
     if (stats.phase === 'calibrating' || stats.delta == null) {
       setText(el('bsDelta'), '배경 소음 보정 중…');
-      setText(el('bsFloor'), '');
+      setText(el('bsFloor'), '배경 — dB');
       if (fill) { fill.style.transform = 'scaleX(0)'; fill.classList.remove('hot'); }
       var rem = Math.max(0, Math.ceil((A.CFG.calibInitialMs - elapsed) / 1000));
-      setText(el('bsCal'), '배경 소음 보정 중… (' + rem + '초)');
+      setText(el('bsCal'), '배경 소음 보정 중… (' + rem + '초) · 민감도 ' + sensLabel());
     } else {
       var delta = stats.delta;
       if (fill) {
@@ -1430,10 +1455,11 @@
 
   function restartFromBedside() {
     var al = el('bsAlert'); if (al) al.hidden = true;
-    var b = el('bedside'); if (b) b.hidden = true;
+    document.body.classList.remove('is-recording', 'bedside-on', 'drawer-open');
     document.body.style.overflow = '';
-    document.body.classList.remove('bedside-on');
     clearBedsideDim();
+    resetScopeIdle();
+    updateStartButtonState();
     startNightCheck({ from: 'home' });
   }
 
@@ -1585,15 +1611,10 @@
   /* ---------- 아침 종료 ---------- */
   function stopNight() {
     if (!rec) {
-      /* 야간 화면이 중단 알림 상태로 열려 있으면 종료로 정리하고 브리핑을 보여 준다 */
-      var bd = el('bedside');
-      if (bd && !bd.hidden) {
+      /* 중단 알림 상태로 뼈대가 열려 있으면 종료로 정리하고 브리핑을 보여 준다 */
+      if (scaffoldOn()) {
         var latest = S.latestSessionFor(state, viewNight) || S.latestSession(state);
-        bd.hidden = true;
-        document.body.style.overflow = '';
-        document.body.classList.remove('bedside-on');
-        clearBedsideDim();
-        updateStartButtonState();
+        closeBedside();
         renderAll();
         if (latest && latest.status === 'INTERRUPTED') showBriefing(latest);
         scrollToEl(el('morning'));
@@ -1866,9 +1887,29 @@
     });
   }
 
+  /* 측정 중에는 하단 [정보]·[설정]이 측정을 끊지 않고 드로어로 같은 내용을 보여 준다 */
+  function openDrawer(targetId) {
+    var d = el('drawer');
+    if (!d) return;
+    document.body.classList.add('drawer-open');
+    d.scrollTop = 0;
+    var t = targetId ? el(targetId) : null;
+    if (t) { try { t.scrollIntoView({ behavior: 'auto', block: 'start' }); } catch (e) { /* noop */ } }
+  }
+
+  function closeDrawer() {
+    document.body.classList.remove('drawer-open');
+  }
+
   function scrollDockTo(id) {
     hideBriefing();
     setDockActive(id);
+    if (scaffoldOn()) {
+      closeDrawer();
+      if (id === 'dockStart') return;
+      openDrawer(id === 'dockInfo' ? 'infoSec' : 'settingsSec');
+      return;
+    }
     if (id === 'dockStart') {
       hideMicMsg();
       clearStartingUi();
@@ -1880,6 +1921,7 @@
   }
 
   function updateDockActive() {
+    if (scaffoldOn()) return;
     var settings = el('settingsSec'), info = el('infoSec');
     if (!settings || !info) return;
     var st = settings.getBoundingClientRect().top;
@@ -1915,8 +1957,7 @@
       var box = el('installHint');
       if (box) box.hidden = true;
     });
-    var stopBtn = el('stopBtn');
-    if (stopBtn) stopBtn.addEventListener('click', stopNight);
+    /* 종료는 중앙 원형 버튼(#startBtn) 안의 ■ 종료(#stopBtn) — 버튼 클릭 하나로 처리한다 */
     var demoBtn = el('demoBtn');
     if (demoBtn) demoBtn.addEventListener('click', onDemoClick);
     var resetBtn = el('resetBtn');
@@ -1945,11 +1986,7 @@
     if (bsRestart) bsRestart.addEventListener('click', restartFromBedside);
     var bsAlertClose = el('bsAlertClose');
     if (bsAlertClose) bsAlertClose.addEventListener('click', function () {
-      var bd = el('bedside'); if (bd) bd.hidden = true;
-      document.body.style.overflow = '';
-      document.body.classList.remove('bedside-on');
-      clearBedsideDim();
-      updateStartButtonState();
+      closeBedside();
       renderAll();
     });
     var recRestart = el('recoverRestartBtn');
@@ -1994,13 +2031,13 @@
       sumWebhook.addEventListener('input', onSummaryWebhookInput);
       sumWebhook.addEventListener('change', onSummaryWebhookInput);
     }
-    /* 야간 화면을 한 번 탭하면 4초 동안 잠깐 밝게 (종료 버튼 탭은 바로 종료) */
-    var bedNode = el('bedside');
-    if (bedNode) bedNode.addEventListener('click', function (e) {
+    /* 야간 화면을 한 번 탭하면 4초 동안 잠깐 밝게 (중앙 ■ 종료 버튼 탭은 바로 종료) */
+    document.addEventListener('click', function (e) {
       if (!dimActive()) return;
-      if (e.target && e.target.closest && e.target.closest('#stopBtn')) return;
+      var t = e.target;
+      if (t && t.closest && t.closest('#startBtn')) return;
       liftDim();
-    });
+    }, true);
     var settingsTest = el('settingsTestBtn');
     if (settingsTest) settingsTest.addEventListener('click', startManualBedside);
     var settingsHelp = el('settingsHelpBtn');
@@ -2042,7 +2079,8 @@
     document.addEventListener('keydown', function (e) {
       if ((e.key === 'Escape' || e.key === 'Esc')) {
         var sheet = el('micSheet');
-        if (sheet && !sheet.hidden) { hideMicMsg(); clearStartingUi(); }
+        if (sheet && !sheet.hidden) { hideMicMsg(); clearStartingUi(); return; }
+        if (document.body.classList.contains('drawer-open')) { closeDrawer(); setDockActive('dockStart'); }
       }
     });
 
@@ -2110,9 +2148,11 @@
     updateTargetUi();
     bindStaticEvents();
     renderAll();
+    resetScopeIdle();
     updateStartButtonState();
     setDockActive('dockStart');
     updateBattHomeVisibility();
+    setInterval(function () { if (!scaffoldOn()) setText(el('bsClock'), fmtHM(new Date())); }, 30000);
     if (recovered && recovered.length) {
       var lastRec = recovered[recovered.length - 1];
       showRecoverAlert(lastRec);

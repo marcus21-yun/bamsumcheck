@@ -19,7 +19,7 @@ EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
 URL = os.environ.get("BAM_URL", "https://bamsumcheck.diariolabs.com/")
 OUT = os.environ.get("BAM_OUT", "/workspace/work/bamsumcheck-web-v2/shots")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
-VER = "20261231d"
+VER = "20261231e"
 
 res = {"url": URL, "errors": []}
 def check(c, m):
@@ -97,11 +97,11 @@ with sync_playwright() as p:
     pg.click("#dockStart")
     pg.wait_for_timeout(900)
     pg.click("#startBtn")
-    pg.wait_for_selector("#bedside:not([hidden])", timeout=8000)
+    pg.wait_for_selector("body.is-recording", timeout=8000)
     pg.wait_for_timeout(1300)
     res["bedside"] = pg.evaluate("""() => {
-      const bd = document.getElementById('bedside');
-      const ring = document.getElementById('bsRingWrap').getBoundingClientRect();
+      const bd = document.body;
+      const ring = document.getElementById('ring').getBoundingClientRect();
       const g = document.getElementById('batteryGauge').getBoundingClientRect();
       return { cls: bd.className, bg: getComputedStyle(bd).backgroundColor, op: parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity),
                gaugeText: document.getElementById('batteryGauge').innerText, ind: document.getElementById('dimIndicator').innerText,
@@ -109,7 +109,7 @@ with sync_playwright() as p:
                elapsedColor: getComputedStyle(document.getElementById('bsElapsed')).color };
     }""")
     bs = res["bedside"]
-    check("is-dim" in bs["cls"] and bs["bg"] == "rgb(0, 0, 0)", f"live 초저조도 배경 #000: {bs}")
+    check("dim-active" in bs["cls"] and bs["bg"] == "rgb(0, 0, 0)", f"live 초저조도 배경 #000: {bs}")
     check(abs(bs["op"] - 0.65) < 0.03, f"live 최저 오버레이 0.65: {bs['op']}")
     check("잔량 84%" in bs["gaugeText"] and "예상 -28%" in bs["gaugeText"], f"live 야간 화면 배터리 바: {bs['gaugeText']!r}")
     check("초저조도 켜짐" in bs["ind"], f"live 초저조도 표시 문구: {bs['ind']!r}")
@@ -117,14 +117,14 @@ with sync_playwright() as p:
     pg.screenshot(path=OUT + "/live-battery-dim-bedside.png")
 
     # 화면 탭 → 4초 밝게
-    pg.mouse.click(195, 430)
+    pg.mouse.click(195, 705)
     pg.wait_for_timeout(1000)
-    check(pg.evaluate("() => document.getElementById('bedside').classList.contains('is-lifted') && parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity) < 0.05"), "live 화면 탭 → 잠깐 밝게")
+    check(pg.evaluate("() => document.body.classList.contains('dim-lifted') && parseFloat(getComputedStyle(document.getElementById('dimOverlay')).opacity) < 0.05"), "live 화면 탭 → 잠깐 밝게")
 
     # 딤 상태에서 종료 첫 탭 → 바로 종료 + 요약 메일 버튼
     pg.click("#stopBtn")
     pg.wait_for_timeout(800)
-    res["brief"] = pg.evaluate("""() => { const a = document.getElementById('briefMailBtn'); return { hidden: document.getElementById('bedside').hidden, text: a.innerText.trim(), href: a.getAttribute('href'), status: document.getElementById('briefMailStatus').innerText, briefText: document.getElementById('briefText').innerText }; }""")
+    res["brief"] = pg.evaluate("""() => { const a = document.getElementById('briefMailBtn'); return { hidden: !document.body.classList.contains('is-recording'), text: a.innerText.trim(), href: a.getAttribute('href'), status: document.getElementById('briefMailStatus').innerText, briefText: document.getElementById('briefText').innerText }; }""")
     br = res["brief"]
     check(br["hidden"], "live 딤 상태 종료 첫 탭으로 바로 종료")
     check("📧 요약 메일 보내기" in br["text"], f"live 요약 메일 버튼 문구: {br['text']!r}")
