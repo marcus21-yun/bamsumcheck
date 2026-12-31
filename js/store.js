@@ -267,6 +267,123 @@
     return state;
   }
 
+  /* ---------- 같은 밤 실제 마이크 측정 합산 (표시 전용 · 원본 기록은 유지) ----------
+     세션 시작 시각(기기 현지 시간)으로 정한 기존 nightDate를 사용한다.
+     해당 날짜 12:00 ~ 다음 날 11:59:59.999 = 한 밤. 자정/정오를 넘긴 세션도 시작 시각의 밤에 전체를 둔다. */
+  function isFiniteNum(v) { return typeof v === 'number' && isFinite(v); }
+
+  function isRealMicSession(s) {
+    if (!s) return false;
+    if (s.mode != null && s.mode !== 'MIC') return false;
+    if (s.demo || s.isDemo || s.sample || s.isSample || s.simulated || s.isSimulated) return false;
+    if (s.interruptReason === 'MIC_DENIED' || s.interruptReason === 'MANUAL') return false;
+    return true;
+  }
+
+  function sessionDurationMs(s) {
+    var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
+    return Math.max(0, end - s.startAt);
+  }
+
+  function copyObj(o) {
+    var c = {};
+    Object.keys(o).forEach(function (k) { c[k] = o[k]; });
+    return c;
+  }
+
+  function nightViewFor(state, nightDate) {
+    var all = sessionsFor(state, nightDate);
+    var real = all.filter(isRealMicSession);
+    /* 실제 측정이 없는 밤은 기존처럼 예시/화면 테스트임을 표시해 보여 준다. */
+    if (!real.length) return all.length ? all[all.length - 1] : null;
+
+    var last = real[real.length - 1];
+    var view = copyObj(last);
+    var buckets = [];
+    var duration = 0, hidden = 0, endAt = real[0].startAt;
+    var noiseSum = 0, noiseWeight = 0, noiseFallback = null;
+    var sensitivities = [];
+
+    real.forEach(function (s) {
+      var d = sessionDurationMs(s);
+      duration += d;
+      hidden += isFiniteNum(s.hiddenGapsMs) ? Math.max(0, s.hiddenGapsMs) : 0;
+      endAt = Math.max(endAt, s.startAt + d);
+      if (isFiniteNum(s.noiseFloorDb)) {
+        noiseFallback = s.noiseFloorDb;
+        noiseSum += s.noiseFloorDb * d;
+        noiseWeight += d;
+      }
+      var sens = s.sensitivity || 'normal';
+      if (sensitivities.indexOf(sens) < 0) sensitivities.push(sens);
+      bucketsFor(state, s.id).forEach(function (b) {
+        if (real.length === 1) { buckets.push(b); return; }
+        var c = copyObj(b);
+        var offset = b.bucketIndex * 600000;
+        c.chartAt = s.startAt + offset;
+        c.chartNewSession = (b === bucketsFor(state, s.id)[0]);
+        c.chartWeight = Math.max(0, Math.min(600000, d - offset));
+        buckets.push(c);
+      });
+    });
+
+    view.aggregated = true;
+    view.startAt = real[0].startAt;
+    view.endAt = endAt;
+    view.measuredMs = duration;
+    view.durationMin = Math.max(0, Math.round(duration / 60000));
+    view.sessionCount = real.length;
+    view.nightSessions = real;
+    view.nightBuckets = buckets;
+    view.sensitivities = sensitivities;
+    if (real.length > 1) {
+      view.hiddenGapsMs = hidden;
+      view.noiseFloorDb = noiseWeight > 0 ? noiseSum / noiseWeight : noiseFallback;
+      view.quietWeighted = true;
+    }
+    return view;
+  }
+
+  function nightViewFrom(state, s) {
+    return s ? nightViewFor(state, s.nightDate) : null;
+  }
+
+  function viewBuckets(state, s) {
+    if (!s) return [];
+    return s.aggregated ? s.nightBuckets : bucketsFor(state, s.id);
+  }
+
+  function viewTotals(state, s) {
+    var buckets = viewBuckets(state, s);
+    var t = totals(buckets);
+    if (s && s.quietWeighted) {
+      var sum = 0, weight = 0;
+      buckets.forEach(function (b) {
+        if (isFiniteNum(b.quietRatio) && b.chartWeight > 0) {
+          sum += b.quietRatio * b.chartWeight;
+          weight += b.chartWeight;
+        }
+      });
+      if (weight > 0) t.quietRatio = sum / weight;
+    }
+    return t;
+  }
+
+  /* 아침 체크도 같은 밤의 기록을 이어 쓴다. 실제 측정이 있으면 예시 체크는 섞지 않는다. */
+  function nightCheckTarget(state, s) {
+    if (!s) return null;
+    if (!s.aggregated) return s.id;
+    var all = sessionsFor(state, s.nightDate);
+    for (var i = all.length - 1; i >= 0; i--) {
+      if (all[i].mode !== 'DEMO' && checkFor(state, all[i].id)) return all[i].id;
+    }
+    return s.id;
+  }
+
+  function nightCheck(state, s) {
+    return s ? checkFor(state, nightCheckTarget(state, s)) : null;
+  }
+
   global.BamStore = {
     KEY: KEY,
     MAX_DAYS: MAX_DAYS,
@@ -294,6 +411,14 @@
     deleteSession: deleteSession,
     totals: totals,
     hasRealRecords: hasRealRecords,
-    fillDemo: fillDemo
+    fillDemo: fillDemo,
+    isRealMicSession: isRealMicSession,
+    sessionDurationMs: sessionDurationMs,
+    nightViewFor: nightViewFor,
+    nightViewFrom: nightViewFrom,
+    viewBuckets: viewBuckets,
+    viewTotals: viewTotals,
+    nightCheckTarget: nightCheckTarget,
+    nightCheck: nightCheck
   };
 })(window);

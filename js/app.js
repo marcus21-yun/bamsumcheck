@@ -499,12 +499,28 @@
 
   /* ---------- 상태 문구 ---------- */
   function durationText(s) {
-    var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
-    var ms = Math.max(0, end - s.startAt);
+    var ms = s && s.aggregated ? s.measuredMs : S.sessionDurationMs(s);
     if (ms < 60000) return Math.round(ms / 1000) + '초';
     var m = Math.round(ms / 60000);
     if (m < 60) return m + '분';
     return Math.floor(m / 60) + '시간 ' + (m % 60) + '분';
+  }
+
+  function nightSummaryText(s) {
+    return '총 측정 ' + durationText(s) + ' · 마이크 측정 ' + s.sessionCount + '회 합산';
+  }
+
+  function sessionBreakdownText(x, i) {
+    var t = S.totals(S.bucketsFor(state, x.id));
+    var end = x.endAt != null ? x.endAt : (x.lastSeenAt != null ? x.lastSeenAt : x.startAt);
+    return (i + 1) + '. ' + fmtHM(new Date(x.startAt)) + '–' + fmtHM(new Date(end)) + ' (' + durationText(x) + ') · 기침 유사 ' +
+      t.cough + '회 · 큰 소리 ' + t.loud + '회 · ' + statusShort(x);
+  }
+
+  function nightViewDefault() {
+    var s = S.nightViewFor(state, viewNight);
+    if (s) return s;
+    return S.nightViewFrom(state, S.latestSession(state));
   }
 
   function modeLabel(s) { return s.mode === 'DEMO' ? '예시 데이터' : s.mode === 'MANUAL' ? '마이크 없음 (화면 테스트)' : '마이크 측정'; }
@@ -575,6 +591,7 @@
       maxV = Math.max(maxV, b.coughLikeCount || 0, b.loudBurstCount || 0);
     });
     var slot = Math.min(plotW / n, 36);
+    var lastLabelX = -1000;
     var p = [];
     p.push('<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="10분 단위 기침 유사 소리와 큰 소리 구간 횟수 막대 그래프">');
 
@@ -602,11 +619,19 @@
         p.push('<rect x="' + (x0 + barW + 1).toFixed(1) + '" y="' + (padT + plotH - hL).toFixed(1) + '" width="' + barW.toFixed(2) + '" height="' + hL.toFixed(1) + '" rx="1.2" fill="' + cLoud + '"/>');
       }
       var mins = i * 10;
-      if (i === 0 || mins % 60 === 0) {
-        var t = new Date((session.startAt || 0) + mins * 60000);
+      var merged = session.aggregated && session.sessionCount > 1;
+      var lx2 = i === 0 ? padL : (padL + i * slot + slot / 2);
+      var showLabel = i === 0 || mins % 60 === 0;
+      if (merged) {
+        showLabel = (i === 0 || b.chartNewSession || (b.bucketIndex > 0 && b.bucketIndex % 6 === 0)) &&
+          (lx2 - lastLabelX >= (i === 0 ? 0 : 42)) && true;
+      }
+      if (showLabel) {
+        var t = new Date(merged && typeof b.chartAt === 'number' ? b.chartAt : (session.startAt || 0) + mins * 60000);
         var lbl = S.pad2(t.getHours()) + ':' + S.pad2(t.getMinutes());
-        var lx = i === 0 ? padL : (padL + i * slot + slot / 2);
-        p.push('<text x="' + lx.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="' + (i === 0 ? 'start' : 'middle') + '" font-size="10.5" font-weight="600" fill="' + cLabel + '">' + lbl + '</text>');
+        var lx = merged && i !== 0 && lx2 > W - padR - 20 ? W - padR : lx2;
+        lastLabelX = lx;
+        p.push('<text x="' + lx.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="' + (i === 0 ? 'start' : (merged && lx > W - padR - 20 ? 'end' : 'middle')) + '" font-size="10.5" font-weight="600" fill="' + cLabel + '">' + lbl + '</text>');
       }
     }
     p.push('<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="' + cBase + '" stroke-width="1"/>');
@@ -620,11 +645,11 @@
     if (!strip) return;
     var dates = threeDates();
     strip.innerHTML = dates.map(function (nd, idx) {
-      var s = S.latestSessionFor(state, nd);
+      var s = S.nightViewFor(state, nd);
       var cls = 'st-none', sub = '기록 없음';
       if (s) {
-        var b = S.bucketsFor(state, s.id);
-        var t = S.totals(b);
+        var b = S.viewBuckets(state, s);
+        var t = S.viewTotals(state, s);
         if (s.mode === 'MANUAL') { cls = 'st-warn'; sub = s.status === 'INTERRUPTED' ? '화면 테스트 중단' : '화면 테스트'; }
         else if (s.status === 'INTERRUPTED') { cls = 'st-warn'; sub = '중단됨 · 기침 ' + t.cough; }
         else if (s.interruptReason === 'MIC_DENIED') { cls = 'st-warn'; sub = '권한 거부'; }
@@ -649,7 +674,7 @@
   function renderResult() {
     var box = el('result');
     if (!box) return;
-    var s = S.latestSessionFor(state, viewNight);
+    var s = S.nightViewFor(state, viewNight);
     var idx = threeDates().indexOf(viewNight);
     var tag = idx >= 0 ? dayTag(idx) : '';
 
@@ -659,8 +684,8 @@
       return;
     }
 
-    var b = S.bucketsFor(state, s.id);
-    var t = S.totals(b);
+    var b = S.viewBuckets(state, s);
+    var t = S.viewTotals(state, s);
     var hasB = b.length > 0;
     var st = statusChip(s);
     var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
@@ -670,7 +695,7 @@
 
     var html = '';
     html += '<div class="res-head"><div class="res-date"><b>' + esc(shortDate(s.nightDate)) + (tag ? ' (' + tag + ')' : '') + '</b>' +
-      '<span>' + range + ' · ' + durationText(s) + '</span></div>' +
+      '<span>' + range + ' · ' + (s.aggregated ? '총 측정 ' + durationText(s) + ' · ' + s.sessionCount + '회' : durationText(s)) + '</span></div>' +
       '<div class="res-chips"><span class="chip ' + (s.mode === 'DEMO' ? 'demo' : 'plain') + '">' + modeLabel(s) + '</span>' +
       '<span class="chip ' + st.cls + '">' + esc(st.text) + '</span></div></div>';
 
@@ -684,6 +709,16 @@
     if (hasB) {
       html += '<div class="chart-legend"><span><i class="c-cough"></i>기침 유사</span><span><i class="c-loud"></i>큰 소리 구간</span><span class="cl-note">10분 단위 횟수</span></div>' +
         '<div class="chart-wrap">' + buildChart(s, b, 'dark') + '</div>';
+    }
+
+    if (s.aggregated) {
+      html += '<div class="night-aggregate" id="nightAggregate"><div>' + esc(nightSummaryText(s)) + '</div>';
+      if (s.sessionCount > 1) {
+        html += '<details><summary>측정별 자세히 보기</summary><ul>' + s.nightSessions.map(function (x, i) {
+          return '<li>' + esc(sessionBreakdownText(x, i)) + '</li>';
+        }).join('') + '</ul><p>측정 사이에 멈춘 시간과 예시·화면 테스트 기록은 합산에 넣지 않아요.</p></details>';
+      }
+      html += '</div>';
     }
 
     var notes = [];
@@ -715,7 +750,7 @@
     var target = el('morningTarget');
     var body = el('morningBody');
     if (!body) return;
-    var s = S.latestSessionFor(state, viewNight);
+    var s = S.nightViewFor(state, viewNight);
     var idx = threeDates().indexOf(viewNight);
     if (target) target.textContent = shortDate(viewNight) + (idx >= 0 ? ' (' + dayTag(idx) + ')' : '');
 
@@ -727,7 +762,7 @@
       return;
     }
 
-    var chk = S.checkFor(state, s.id) || { dryMouth: false, chestDiscomfort: false, daytimeFatigue: false, partnerNoticed: false, memo: '' };
+    var chk = S.nightCheck(state, s) || { dryMouth: false, chestDiscomfort: false, daytimeFatigue: false, partnerNoticed: false, memo: '' };
 
     var html = '<p class="morn-sub">어젯밤 소리 기록(' + esc(shortDate(s.nightDate)) + ')에 맞춰 4가지만 눌러 주세요. 하나도 없으면 그대로 저장해도 돼요.</p><div class="toggles">';
     TOGGLES.forEach(function (t) {
@@ -738,8 +773,8 @@
     html += '</div>';
     html += '<div class="memo-row"><label for="memoInput">한 줄 메모 <span id="memoCount">' + (chk.memo ? chk.memo.length : 0) + '/100</span></label>' +
       '<input id="memoInput" class="memo-input" type="text" maxlength="100" autocomplete="off" placeholder="예: 새벽에 한 번 깨어서 물을 마셨어요" value="' + esc(chk.memo || '') + '"></div>';
-    html += '<div class="morn-foot"><span class="morn-saved' + (S.checkFor(state, s.id) ? ' on' : '') + '" id="mornSaved">' +
-      (S.checkFor(state, s.id) ? '저장됨 ✓' : '아직 저장 안 됨') + '</span>' +
+    html += '<div class="morn-foot"><span class="morn-saved' + (S.nightCheck(state, s) ? ' on' : '') + '" id="mornSaved">' +
+      (S.nightCheck(state, s) ? '저장됨 ✓' : '아직 저장 안 됨') + '</span>' +
       '<button type="button" class="btn-primary" id="morningSaveBtn">아침 체크 저장</button></div>';
 
     body.innerHTML = html;
@@ -771,7 +806,7 @@
   }
 
   function syncMorning() {
-    var s = S.latestSessionFor(state, viewNight);
+    var s = S.nightViewFor(state, viewNight);
     if (!s) return;
     var patch = {};
     document.querySelectorAll('#morningBody .toggle').forEach(function (b) {
@@ -779,7 +814,7 @@
     });
     var memo = el('memoInput');
     if (memo) patch.memo = memo.value.slice(0, S.MEMO_MAX);
-    S.upsertCheck(state, s.id, patch);
+    S.upsertCheck(state, S.nightCheckTarget(state, s), patch);
     S.save(state);
     var lab = el('mornSaved');
     if (lab) {
@@ -806,14 +841,14 @@
 
     dates.forEach(function (nd, idx) {
       var lbl = shortDate(nd) + ' (' + dayTag(idx) + ')';
-      var s = S.latestSessionFor(state, nd);
+      var s = S.nightViewFor(state, nd);
       if (!s) {
         rows.push('<tr><td>' + lbl + '</td><td colspan="9" class="neg">기록 없음</td></tr>');
         return;
       }
-      var b = S.bucketsFor(state, s.id);
-      var t = S.totals(b);
-      var chk = S.checkFor(state, s.id);
+      var b = S.viewBuckets(state, s);
+      var t = S.viewTotals(state, s);
+      var chk = S.nightCheck(state, s);
       var hasB = b.length > 0;
       var noRec = (s.interruptReason === 'MIC_DENIED' || s.interruptReason === 'MANUAL' || s.mode === 'MANUAL');
       var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
@@ -822,7 +857,7 @@
       var stTxt = statusShort(s);
       var stCls = (s.status === 'INTERRUPTED' || s.interruptReason === 'MIC_DENIED') ? 'st-bad' : (s.mode === 'DEMO' || s.mode === 'MANUAL' || s.interruptReason === 'MANUAL') ? 'st-demo' : 'st-ok';
 
-      rows.push('<tr><td>' + lbl + '</td><td>' + timeTxt + '</td><td>' + modeTxt + '</td><td class="' + stCls + '">' + stTxt + '</td>' +
+      rows.push('<tr><td>' + lbl + '</td><td>' + timeTxt + (s.aggregated ? '<br><span class="r-night-total">' + esc('총 ' + durationText(s) + ' · ' + s.sessionCount + '회 측정') + '</span>' : '') + '</td><td>' + modeTxt + '</td><td class="' + stCls + '">' + stTxt + '</td>' +
         '<td class="num' + (hasB ? '' : ' neg') + '">' + (hasB ? t.cough + '회' : '—') + '</td>' +
         '<td class="num' + (hasB ? '' : ' neg') + '">' + (hasB ? t.loud + '회' : '—') + '</td>' +
         chkCell(chk, 'dryMouth') + chkCell(chk, 'chestDiscomfort') + chkCell(chk, 'daytimeFatigue') + chkCell(chk, 'partnerNoticed') +
@@ -831,7 +866,7 @@
       if (chk && chk.memo) memos.push('<li><b>' + shortDate(nd) + ' 메모</b> ' + esc(chk.memo) + '</li>');
 
       if (hasB) {
-        charts.push('<div class="r-chart"><div class="r-chart-head"><b>' + lbl + '</b><span>' + timeTxt + ' · 기침 유사 ' + t.cough + '회 · 큰 소리 구간 ' + t.loud + '회 · ' + modeLabel(s) + '</span></div>' +
+        charts.push('<div class="r-chart"><div class="r-chart-head"><b>' + lbl + '</b><span>' + timeTxt + ' · 기침 유사 ' + t.cough + '회 · 큰 소리 구간 ' + t.loud + '회 · ' + modeLabel(s) + (s.aggregated ? ' · ' + nightSummaryText(s) : '') + '</span></div>' +
           buildChart(s, b, 'light') + '</div>');
       }
     });
@@ -858,6 +893,7 @@
       '<li>이 요약은 가정에서 남긴 생활 패턴 기록을 정리한 참고 자료예요. ‘기침 유사 소리’와 ‘큰 소리 구간’은 소리 크기와 길이만 보는 단순 규칙으로 센 횟수라, 옆 사람·TV·반려동물·선풍기 소리가 함께 세어질 수 있어요.</li>' +
       '<li>웹 테스트 모드 기록은 화면을 켜 둔 동안에만 측정되고, 화면이 꺼지거나 브라우저가 닫히면 ‘측정 중단됨’으로 표시돼요.</li>' +
       '<li>‘예시’로 표시된 날은 화면을 보기 위한 가상 데이터예요.</li>' +
+      '<li>같은 밤은 12시부터 다음 날 낮 12시 전까지 시작한 실제 마이크 측정을 합산해요. 측정 사이에 멈춘 시간은 제외해요.</li>' +
       '<li>아침 자가 체크의 ‘동거인’은 동거인이 깸/뒤척임 목격을 뜻해요.</li>' +
       '</ul>';
     out += '<p class="r-disc">본 자료는 가정용 참고 생활 기록이며, 의학적 판단과 진료는 반드시 의사에게 받으세요. 원본 음성은 저장하지 않습니다.</p>';
@@ -1507,6 +1543,7 @@
     if (!s) return '밤숨체크를 종료합니다. 원본 음성은 저장하지 않았어요.';
     var b = S.bucketsFor(state, s.id);
     var t = S.totals(b);
+    var night = S.nightViewFrom(state, s);
     var parts = [];
     if (s.status === 'INTERRUPTED') {
       var ts = s.interruptedAt || s.endAt || s.lastSeenAt || s.startAt;
@@ -1517,6 +1554,10 @@
       parts.push('마이크 없이 화면 테스트만 했어요. 소리 기록은 없어요.');
     } else {
       parts.push(durationText(s) + ' 동안 기침 유사 ' + t.cough + '회, 큰 소리 ' + t.loud + '회 기록됐어요.');
+    }
+    if (night && night.aggregated && (night.sessionCount > 1 || !S.isRealMicSession(s))) {
+      var nt = S.viewTotals(state, night);
+      parts.push('같은 밤 마이크 측정 ' + night.sessionCount + '회 합산: 총 ' + durationText(night) + ' 동안 기침 유사 ' + nt.cough + '회, 큰 소리 ' + nt.loud + '회예요.');
     }
     parts.push('원본 음성은 저장하지 않았어요.');
     return parts.join(' ');
@@ -1659,17 +1700,28 @@
   function buildBetaText(sessionForced) {
     var L = [];
     var dates = threeDates();
-    var s = sessionForced || S.latestSessionFor(state, viewNight) || S.latestSession(state);
+    var s = sessionForced ? S.nightViewFrom(state, sessionForced) : nightViewDefault();
     L.push('[밤숨체크 베타 테스트 요약]');
     if (s) {
-      var b = S.bucketsFor(state, s.id);
-      var t = S.totals(b);
-      var chk = S.checkFor(state, s.id);
+      var b = S.viewBuckets(state, s);
+      var t = S.viewTotals(state, s);
+      var chk = S.nightCheck(state, s);
       var noRec = (s.interruptReason === 'MIC_DENIED' || s.interruptReason === 'MANUAL' || s.mode === 'MANUAL');
       var end = s.endAt != null ? s.endAt : (s.lastSeenAt != null ? s.lastSeenAt : s.startAt);
       var tag = dayTagForDate(s.nightDate);
       L.push('날짜: ' + s.nightDate + (tag ? ' (' + tag + ')' : ''));
       L.push('측정 시간: ' + (noRec ? '측정 없음' : fmtHM(new Date(s.startAt)) + ' ~ ' + fmtHM(new Date(end)) + ' (' + durationText(s) + ')'));
+      if (s.aggregated) {
+        L.push('같은 밤 합산: ' + nightSummaryText(s));
+        if (s.sessionCount > 1) {
+          L.push('측정별 기록 (측정 사이 멈춘 시간 제외):');
+          s.nightSessions.forEach(function (x, i) {
+            if (i < 8) L.push(sessionBreakdownText(x, i));
+          });
+          if (s.nightSessions.length > 8) L.push('… 외 ' + (s.nightSessions.length - 8) + '회도 위 합계에 포함');
+        }
+        if (sessionForced && !S.isRealMicSession(sessionForced)) L.push('안내: 마지막 종료 기록은 실제 마이크 측정이 아니어서 합산에서 제외했어요.');
+      }
       L.push('모드: ' + (s.mode === 'DEMO' ? '예시 데이터 (DEMO)' : s.mode === 'MANUAL' ? '마이크 없음 (화면 테스트 · MANUAL)' : '마이크 측정 (MIC · 화면 켜 둔 상태)'));
       L.push('중단 여부: ' + statusBeta(s));
       if (s.status === 'INTERRUPTED') {
@@ -1678,7 +1730,9 @@
       }
       L.push('기침 유사 총계: ' + (b.length ? t.cough + '회' : '—') + ' / 큰 소리 구간 총계: ' + (b.length ? t.loud + '회' : '—'));
       if (s.noiseFloorDb != null) L.push('배경 소음: ' + s.noiseFloorDb.toFixed(1) + ' dB');
-      L.push('소리 민감도: ' + (SENS_LABEL[s.sensitivity] || '보통'));
+      L.push('소리 민감도: ' + (s.aggregated && s.sensitivities.length > 1
+        ? s.sensitivities.map(function (v) { return SENS_LABEL[v] || '보통'; }).join(' / ')
+        : (SENS_LABEL[s.sensitivity] || '보통')));
       L.push('아침 체크: 입마름 ' + (chk && chk.dryMouth ? 'O' : 'X') + ' · 가슴 답답함 ' + (chk && chk.chestDiscomfort ? 'O' : 'X') +
         ' · 아침 피로감 ' + (chk && chk.daytimeFatigue ? 'O' : 'X') + ' · 동거인 목격 ' + (chk && chk.partnerNoticed ? 'O' : 'X'));
       L.push('메모: ' + ((chk && chk.memo) ? chk.memo : '(없음)'));
@@ -1687,11 +1741,11 @@
     }
     L.push('오탐 체감 자리: ' + (betaNoteValue() || '(옆 사람·선풍기·TV 때문에 잘못 잡힌 시간대를 적어 주세요)'));
     L.push('최근 3일: ' + dates.map(function (nd) {
-      var x = S.latestSessionFor(state, nd);
+      var x = S.nightViewFor(state, nd);
       if (!x) return shortDate(nd) + ' 기록 없음';
-      var tx = S.totals(S.bucketsFor(state, x.id));
+      var tx = S.viewTotals(state, x);
       var tagTxt = x.mode === 'DEMO' ? '(예시)' : x.mode === 'MANUAL' ? '(화면 테스트)' : x.status === 'INTERRUPTED' ? '(중단됨)' : x.interruptReason === 'MIC_DENIED' ? '(권한 거부)' : x.interruptReason === 'MANUAL' ? '(수동)' : '';
-      return shortDate(nd) + ' 기침 유사 ' + tx.cough + '·큰 소리 ' + tx.loud + tagTxt;
+      return shortDate(nd) + ' 기침 유사 ' + tx.cough + '·큰 소리 ' + tx.loud + tagTxt + (x.aggregated ? ' (' + nightSummaryText(x) + ')' : '');
     }).join(' / '));
     L.push('원본 음성 저장 0 B · 서버 전송 0 B');
     return L.join('\n');
