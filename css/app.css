@@ -813,6 +813,14 @@ body.dim-active .dim-ind{border-color:rgba(120,105,78,.45);color:#6F6248}
 .brief-mail-status.on{color:#A7F3D0}
 .brief-mail-status.err{color:#FCA5A5}
 
+/* ================= 같은 밤 합산 ================= */
+.night-aggregate{margin-top:12px;padding:10px 12px;border:1px solid rgba(148,183,224,.2);border-radius:12px;color:var(--muted);font-size:12.5px;line-height:1.6}
+.night-aggregate>div{color:#E8EEF7;font-weight:700}
+.night-aggregate summary{cursor:pointer;min-height:32px;padding-top:5px}
+.night-aggregate ul{margin:4px 0;padding-left:18px;list-style:none}
+.night-aggregate li{margin:4px 0;overflow-wrap:anywhere}
+.night-aggregate p{margin:6px 0 0}
+
 /* ================= reduced motion ================= */
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
@@ -857,4 +865,11 @@ body.dim-active .dim-ind{border-color:rgba(120,105,78,.45);color:#6F6248}
   .r-legend i{width:7pt !important;height:7pt !important}
   .sheet svg.chart{width:auto !important;height:33mm !important;max-width:100% !important;display:block !important;margin:0 auto !important}
   .r-table-wrap, .r-memos, .r-head{break-inside:avoid;page-break-inside:avoid}
+}
+
+@media print{
+  .batt-gauge{display:none !important}
+  .sheet svg.chart{height:29mm !important}
+  .r-table th:nth-child(2){width:15% !important}
+  .r-night-total{display:block;font-size:6.8pt}
 }
