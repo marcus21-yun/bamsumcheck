@@ -10,7 +10,7 @@ out.mkdir(exist_ok=True)
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("BAM_CHROME"), args=[
         "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
-    for w, h in [(390, 844), (375, 667)]:
+    for w, h in [(390, 844), (375, 667), (360, 744)]:
         page = browser.new_page(viewport={"width": w, "height": h})
         errors, mail, posts = [], [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -45,6 +45,11 @@ with sync_playwright() as pw:
             }""", n)
             page.reload()
             assert f"{min(n,3)}/3밤" in page.locator(".challenge").first.inner_text()
+            assert page.evaluate("""() => {
+              const gauge = batteryGauge.getBoundingClientRect();
+              return [...document.querySelectorAll('.prep .challenge, #conditions button, #checkDots > span')]
+                .every(el => el.getBoundingClientRect().left > gauge.right);
+            }""")
             if n:
                 page.get_by_role("button", name="피곤", exact=True).click()
                 if n == 2:

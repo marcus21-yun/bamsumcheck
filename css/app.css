@@ -1130,9 +1130,15 @@ body.is-recording .prep{display:none}
 .floor-choice{justify-content:space-between;margin:12px 0}
 .ring-wrap .mail-hint{top:-123px}
 .ring-wrap .cal-hint{top:-160px}
-.prep .challenge{position:absolute;bottom:174px;width:100%}
+/* Keep the gauge on the left and the help button on the right clear. */
+.prep .challenge{position:absolute;bottom:174px;width:min(100%, calc(100vw - 144px));left:50%;transform:translateX(-50%)}
+@media(max-width:400px){
+  #conditions{gap:5px}
+  #conditions button{padding-inline:8px}
+  .check-dots{gap:10px}
+}
 @media(max-height:760px){
-  .prep .challenge{bottom:126px;width:calc(100% - 52px)}
+  .prep .challenge{bottom:126px}
   .prep .challenge label{margin-bottom:2px}
   .ring-wrap .mail-hint,.ring-wrap .cal-hint{top:-103px;font-size:11px;padding:3px 10px;min-height:26px}
   .ring-wrap .cal-hint{top:-133px}
