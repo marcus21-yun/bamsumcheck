@@ -37,7 +37,13 @@ OUT.mkdir(parents=True, exist_ok=True)
 EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
 
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
-SERVED = ["index.html", "css/app.css", "js/store.js", "js/detector.js", "js/app.js"]
+SERVED = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js"]
+TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
+
+
+def is_unexpected_external(url, base):
+    """익명 수치 텔레메트리(고정 Supabase 엔드포인트)만 외부로 나가는 것을 허용한다."""
+    return not (url.startswith(base) or url.startswith("data:") or url.startswith(TELEMETRY_BASE))
 NOTICE = "웹 테스트 모드: 화면을 켜 둔 상태에서만 측정됩니다(충전기 연결 권장). 잠금화면 백그라운드 측정은 추후 안드로이드 앱에서 지원 예정입니다."
 DISCLAIMER = "본 자료는 가정용 참고 생활 기록이며, 의학적 판단과 진료는 반드시 의사에게 받으세요. 원본 음성은 저장하지 않습니다."
 
@@ -84,9 +90,11 @@ def static_scan():
     check(not s["forbidden"], "정적 파일 금지어 0")
     check(s["media_recorder"] == 0, "MediaRecorder 0")
     check(not s["external_patterns"], "외부 요청/Blob 패턴 0 (fetch 제외)")
-    # fetch 는 사용자가 직접 저장한 웹훅으로만 호출되는 js/app.js 한 곳뿐 (기본값은 외부 요청 0)
+    # fetch 는 (1) 사용자가 직접 저장한 웹훅 js/app.js 1곳, (2) 익명 수치 텔레메트리 js/telemetry.js 1곳뿐
     fc = s["fetch_calls"]
-    check(fc.get("js/app.js", 0) == 1 and all(v == 0 for k, v in fc.items() if k != "js/app.js"), "fetch 호출은 선택 웹훅 자동 발송 1곳에만")
+    check(fc.get("js/app.js", 0) == 1 and fc.get("js/telemetry.js", 0) == 1 and all(v == 0 for k, v in fc.items() if k not in ("js/app.js", "js/telemetry.js")), f"fetch 호출은 선택 웹훅(js/app.js 1곳)·익명 텔레메트리(js/telemetry.js 1곳)뿐: {fc}")
+    tele_txt = (ROOT / "js/telemetry.js").read_text(encoding="utf-8")
+    check("https://zynrvdbrcwybubgbihsd.supabase.co" in tele_txt and "/rest/v1/bamsum_sessions" in tele_txt and "sb_publishable_" in tele_txt and "service_role" not in tele_txt, "텔레메트리: 공개(publishable) 키·공개 엔드포인트만 사용")
     check(not s["emails"], "공개 저장소에 개인 이메일 하드코딩 0")
 
 
@@ -115,10 +123,17 @@ def new_page(browser, width, height, mobile=False, init_script=None, perms=None,
     if init_script:
         ctx.add_init_script(init_script)
     page = ctx.new_page()
-    bucket = {"console": [], "pageerror": [], "requests": []}
+    bucket = {"console": [], "pageerror": [], "requests": [], "telemetry": []}
     page.on("console", lambda m: bucket["console"].append(m.type + ":" + m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: bucket["pageerror"].append(str(e)))
     page.on("request", lambda r: bucket["requests"].append(r.url))
+
+    def _telemetry_stub(route):
+        req = route.request
+        bucket["telemetry"].append({"url": req.url, "method": req.method, "post": req.post_data, "apikey": req.headers.get("apikey", "")})
+        route.fulfill(status=201, content_type="application/json", body="")
+
+    ctx.route("https://zynrvdbrcwybubgbihsd.supabase.co/**", _telemetry_stub)
     return ctx, page, bucket
 
 
@@ -307,10 +322,11 @@ def run():
 
         m["console_errors"] = errs["console"]
         m["page_errors"] = errs["pageerror"]
-        ext = [u for u in errs["requests"] if not (u.startswith(base) or u.startswith("data:"))]
+        ext = [u for u in errs["requests"] if is_unexpected_external(u, base)]
         m["external_requests"] = ext
+        m["telemetry_requests"] = errs["telemetry"]
         check(not m["console_errors"] and not m["page_errors"], "모바일 콘솔/페이지 오류 0")
-        check(not ext, "모바일 외부 요청 0")
+        check(not ext, "모바일 예상 밖 외부 요청 0 (익명 텔레메트리만 허용)")
         ctx.close()
 
         # ================= B. MOBILE MIC (가짜 캡처 장치) =================
@@ -437,10 +453,13 @@ def run():
 
         mm["console_errors"] = errs2["console"]
         mm["page_errors"] = errs2["pageerror"]
-        ext2 = [u for u in errs2["requests"] if not (u.startswith(base) or u.startswith("data:"))]
+        ext2 = [u for u in errs2["requests"] if is_unexpected_external(u, base)]
         mm["external_requests"] = ext2
+        mm["telemetry_requests"] = errs2["telemetry"]
         check(not mm["console_errors"] and not mm["page_errors"], "마이크 모드 콘솔/페이지 오류 0")
-        check(not ext2, "마이크 모드 외부 요청 0")
+        check(not ext2, "마이크 모드 예상 밖 외부 요청 0 (익명 텔레메트리만 허용)")
+        check(any(json.loads(t["post"]).get("event_type") == "start" for t in errs2["telemetry"] if t["post"]), "실제 마이크 측정 시작 → 익명 start 기록")
+        check(any(json.loads(t["post"]).get("event_type") == "stop" for t in errs2["telemetry"] if t["post"]), "측정 종료 → 익명 stop 기록")
         ctx2.close()
         b2.close()
 
@@ -513,10 +532,10 @@ def run():
         page4.emulate_media(media="screen")
         dd["console_errors"] = errs4["console"]
         dd["page_errors"] = errs4["pageerror"]
-        ext4 = [u for u in errs4["requests"] if not (u.startswith(base) or u.startswith("data:"))]
+        ext4 = [u for u in errs4["requests"] if is_unexpected_external(u, base)]
         dd["external_requests"] = ext4
         check(not dd["console_errors"] and not dd["page_errors"], "데스크톱 콘솔/페이지 오류 0")
-        check(not ext4, "데스크톱 외부 요청 0")
+        check(not ext4, "데스크톱 예상 밖 외부 요청 0 (익명 텔레메트리만 허용)")
         ctx4.close()
 
         # ================= E. 왼쪽 배터리 게이지 · 초저조도 디밍 · 종료 요약 메일 =================
@@ -621,12 +640,12 @@ def run():
         check(ml["href"].startswith("mailto:?subject="), f"이메일 미저장 → mailto:?subject=…: {ml['href'][:40]!r}")
         body_enc = ml["href"].split("body=", 1)[1] if "body=" in ml["href"] else ""
         body_dec = urllib.parse.unquote(body_enc)
-        check("밤숨체크 베타 테스트 요약" in body_dec and "원본 음성 저장 0 B · 서버 전송 0 B" in body_dec, "mailto 본문에 베타 요약 인코딩 포함")
+        check("밤숨체크 베타 테스트 요약" in body_dec and "원본 음성 저장 0 B · 음성 전송 없음 · 익명 수치만 기록" in body_dec, "mailto 본문에 베타 요약 인코딩 포함")
         check("설정에서 받을 이메일을 저장해 두면" in ml["status"], f"이메일 미저장 힌트: {ml['status']!r}")
         pageE.screenshot(path=str(OUT / "local-brief-mail.png"))
-        extE = [u for u in errsE["requests"] if not (u.startswith(base) or u.startswith("data:"))]
+        extE = [u for u in errsE["requests"] if is_unexpected_external(u, base)]
         e["e1_external"] = extE
-        check(not extE, f"웹훅 비어 있으면 종료까지 외부 요청 0: {extE[:2]}")
+        check(not extE, f"웹훅 비어 있으면 예상 밖 외부 요청 0: {extE[:2]}")
         check(not errsE["console"] and not errsE["pageerror"], f"배터리·딤 콘솔 오류 0 {errsE['console'][:2]} {errsE['pageerror'][:2]}")
         ctxE.close()
 
@@ -774,14 +793,25 @@ def run():
         href2 = pageW.get_attribute("#briefMailBtn", "href") or ""
         check(href2.startswith("mailto:night-test%40example.org?") or href2.startswith("mailto:night-test@example.org?"), f"저장 이메일로 mailto 채움: {href2[:48]!r}")
         body2 = urllib.parse.unquote(href2.split("body=", 1)[1]) if "body=" in href2 else ""
-        check("밤숨체크 베타 테스트 요약" in body2 and "기침 유사 총계" in body2 and "원본 음성 저장 0 B · 서버 전송 0 B" in body2, "mailto 본문에 종료 요약 전체 포함")
+        check("밤숨체크 베타 테스트 요약" in body2 and "기침 유사 총계" in body2 and "원본 음성 저장 0 B · 음성 전송 없음 · 익명 수치만 기록" in body2, "mailto 본문에 종료 요약 전체 포함")
         check(not errsW["console"] and not errsW["pageerror"], f"웹훅 콘솔 오류 0 {errsW['console'][:2]} {errsW['pageerror'][:2]}")
         ctxW.close()
 
         # --- E6. 웹훅 URL이 https가 아니면 자동 발송하지 않음 ---
         ctxH, pageH, errsH = new_page(bm, 390, 844, mobile=True)
         capturedH = []
-        pageH.route("**/*", lambda r: (capturedH.append(r.request.url), r.continue_()) if not r.request.url.startswith(base) else r.continue_())
+
+        def _all_requests(route):
+            u = route.request.url
+            if u.startswith(base):
+                return route.continue_()
+            if u.startswith(TELEMETRY_BASE):
+                errsH["telemetry"].append({"url": u, "method": route.request.method, "post": route.request.post_data, "apikey": route.request.headers.get("apikey", "")})
+                return route.fulfill(status=201, content_type="application/json", body="")
+            capturedH.append(u)
+            return route.continue_()
+
+        pageH.route("**/*", _all_requests)
         pageH.goto(base, wait_until="load")
         pageH.wait_for_timeout(400)
         pageH.evaluate("() => localStorage.setItem('bamsum.summaryWebhookUrl', 'http://insecure.example.org/hook')")
@@ -792,7 +822,7 @@ def run():
         pageH.wait_for_timeout(600)
         pageH.click("#stopBtn")
         pageH.wait_for_timeout(700)
-        e["insecure_ext"] = [u for u in capturedH if not u.startswith(base)]
+        e["insecure_ext"] = [u for u in capturedH if is_unexpected_external(u, base)]
         check(not e["insecure_ext"], f"https 아닌 웹훅은 자동 발송 안 함: {e['insecure_ext'][:2]}")
         ctxH.close()
 

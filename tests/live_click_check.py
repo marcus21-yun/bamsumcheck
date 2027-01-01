@@ -17,6 +17,7 @@ from playwright.sync_api import sync_playwright
 
 EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
 URL = "https://bamsumcheck.diariolabs.com/"
+TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
 OUT = "/workspace/work/bamsumcheck-web-v2/shots"
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
 
@@ -28,9 +29,9 @@ def check(c, m):
 
 # 1) 정적 배포 확인: HTML 에 새 캐시 버전, CSS/JS 200
 html = urllib.request.urlopen(URL, timeout=20).read().decode("utf-8", "replace")
-res["html_version_b"] = html.count("?v=20261231f")
-check("?v=20261231f" in html, "live html ?v=20261231f")
-for path in ["css/app.css?v=20261231f", "js/app.js?v=20261231f", "js/detector.js?v=20261231f"]:
+res["html_version_b"] = html.count("?v=20270101a")
+check("?v=20270101a" in html, "live html ?v=20270101a")
+for path in ["css/app.css?v=20270101a", "js/telemetry.js?v=20270101a", "js/app.js?v=20270101a", "js/detector.js?v=20270101a"]:
     try:
         r = urllib.request.urlopen(URL + path, timeout=20)
         check(r.status == 200, f"live 200 {path}")
@@ -87,7 +88,7 @@ with sync_playwright() as p:
     check("밤숨체크를 종료합니다" in res["brief"] and "원본 음성은 저장하지 않았어요" in res["brief"], "live briefing text")
     res["forbidden"] = {w: (pg2.inner_text("body") + res["brief"]).count(w) for w in FORBIDDEN if (pg2.inner_text("body") + res["brief"]).count(w)}
     check(not res["forbidden"], "live forbidden 0")
-    res["external"] = [u for u in reqs2 if not (u.startswith(URL) or u.startswith("data:"))]
+    res["external"] = [u for u in reqs2 if not (u.startswith(URL) or u.startswith("data:") or u.startswith(TELEMETRY_BASE))]
     check(not res["external"], "live external requests 0")
     res["console2"] = cons2; res["pageerror2"] = perr2
     check(not cons2 and not perr2, "live mic ctx console 0")

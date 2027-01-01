@@ -110,9 +110,15 @@ def new_ctx(b, init_script=None, perms=None, origin=None):
     if init_script:
         ctx.add_init_script(init_script)
     page = ctx.new_page()
-    bucket = {"console": [], "pageerror": []}
+    bucket = {"console": [], "pageerror": [], "telemetry": []}
     page.on("console", lambda m: bucket["console"].append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: bucket["pageerror"].append(str(e)))
+
+    def _telemetry_stub(route):
+        bucket["telemetry"].append({"url": route.request.url, "post": route.request.post_data})
+        route.fulfill(status=201, content_type="application/json", body="")
+
+    ctx.route("https://zynrvdbrcwybubgbihsd.supabase.co/**", _telemetry_stub)
     return ctx, page, bucket
 
 
