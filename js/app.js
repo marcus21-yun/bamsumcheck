@@ -123,6 +123,10 @@
     });
     var echo = el('micSensEcho');
     if (echo) echo.textContent = SENS_LABEL[micSensitivity] || '보통';
+    var sensWrap = document.querySelector('.sens-pills');
+    if (sensWrap) sensWrap.setAttribute('data-sens', micSensitivity);
+    var sensCycle = el('sensCycleBtn');
+    if (sensCycle) sensCycle.setAttribute('aria-label', '소리 민감도 다음 단계로 바꾸기 — 지금 ' + (SENS_LABEL[micSensitivity] || '보통'));
     if (!rec) setText(el('bsCal'), '배경 소음 — dB · 대기 중 · 민감도 ' + (SENS_LABEL[micSensitivity] || '보통'));
     updateCoughCalUi();
   }
@@ -168,6 +172,8 @@
     if (echo) echo.textContent = profileEchoText();
     var rst = el('coughCalReset');
     if (rst) rst.hidden = !userProfile;
+    var calRow = el('coughCalRow');
+    if (calRow) calRow.classList.toggle('is-applied', !!userProfile);
     var sheet = el('coughCalSheet');
     var sheetOpen = !!(sheet && !sheet.hidden);
     var btn = el('coughCalBtn');
@@ -461,8 +467,8 @@
     var desc = el('dimDesc');
     if (desc) {
       desc.textContent = dimModeOn
-        ? '‘시작’을 누르면 배경을 순검정(#000000)으로 바꾸고 글자·링을 어둡게 덮어요(지금 ‘' + dimLevel + '’ 강도, 화면을 탭하면 4초 밝게). 브라우저는 기기 밝기 자체는 바꿀 수 없어요.'
-        : '꺼짐 — 시작해도 야간 화면은 기존 밝기 그대로예요. 브라우저는 기기 밝기 자체는 바꿀 수 없어요.';
+        ? '‘시작’하면 순검정 배경에 어둡게 · 지금 ‘' + dimLevel + '’ · 탭하면 4초 밝게'
+        : '꺼짐 — 시작해도 화면 밝기는 그대로예요';
     }
   }
 
@@ -2587,6 +2593,12 @@
     /* 설정: 소리 민감도 */
     document.querySelectorAll('.sens-pill').forEach(function (b) {
       b.addEventListener('click', function () { setMicSensitivity(b.getAttribute('data-sens')); });
+    });
+    var sensCycleBtn = el('sensCycleBtn');
+    if (sensCycleBtn) sensCycleBtn.addEventListener('click', function () {
+      var order = ['low', 'normal', 'high'];
+      var idx = order.indexOf(micSensitivity);
+      setMicSensitivity(order[(idx + 1) % order.length]);
     });
     /* 설정: 권장 수면 시간 · 음성 브리핑 · 테스트 · 도움말 */
     document.querySelectorAll('.target-pill').forEach(function (b) {

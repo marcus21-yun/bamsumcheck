@@ -59,7 +59,7 @@ for rel in FILES:
     check(not mails, f"개인 이메일 하드코딩 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
 html = (ROOT / "index.html").read_text(encoding="utf-8")
-for asset in ["css/app.css?v=20270101c", "js/store.js?v=20270101c", "js/telemetry.js?v=20270101c", "js/detector.js?v=20270101c", "js/app.js?v=20270101c"]:
+for asset in ["css/app.css?v=20270101d", "js/store.js?v=20270101d", "js/telemetry.js?v=20270101d", "js/detector.js?v=20270101d", "js/app.js?v=20270101d"]:
     check(asset in html, f"cache-bust {asset}")
 
 
