@@ -29,9 +29,9 @@ def check(c, m):
 
 # 1) 정적 배포 확인: HTML 에 새 캐시 버전, CSS/JS 200
 html = urllib.request.urlopen(URL, timeout=20).read().decode("utf-8", "replace")
-res["html_version_b"] = html.count("?v=20270101a")
-check("?v=20270101a" in html, "live html ?v=20270101a")
-for path in ["css/app.css?v=20270101a", "js/telemetry.js?v=20270101a", "js/app.js?v=20270101a", "js/detector.js?v=20270101a"]:
+res["html_version_b"] = html.count("?v=20270101b")
+check("?v=20270101b" in html, "live html ?v=20270101b")
+for path in ["css/app.css?v=20270101b", "js/telemetry.js?v=20270101b", "js/app.js?v=20270101b", "js/detector.js?v=20270101b"]:
     try:
         r = urllib.request.urlopen(URL + path, timeout=20)
         check(r.status == 200, f"live 200 {path}")

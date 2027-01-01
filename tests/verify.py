@@ -90,9 +90,9 @@ def static_scan():
     check(not s["forbidden"], "정적 파일 금지어 0")
     check(s["media_recorder"] == 0, "MediaRecorder 0")
     check(not s["external_patterns"], "외부 요청/Blob 패턴 0 (fetch 제외)")
-    # fetch 는 (1) 사용자가 직접 저장한 웹훅 js/app.js 1곳, (2) 익명 수치 텔레메트리 js/telemetry.js 1곳뿐
+    # fetch 는 (1) 아침 요약 메일 자동 발송 js/app.js 1곳, (2) 익명 수치 텔레메트리 js/telemetry.js 1곳뿐
     fc = s["fetch_calls"]
-    check(fc.get("js/app.js", 0) == 1 and fc.get("js/telemetry.js", 0) == 1 and all(v == 0 for k, v in fc.items() if k not in ("js/app.js", "js/telemetry.js")), f"fetch 호출은 선택 웹훅(js/app.js 1곳)·익명 텔레메트리(js/telemetry.js 1곳)뿐: {fc}")
+    check(fc.get("js/app.js", 0) == 1 and fc.get("js/telemetry.js", 0) == 1 and all(v == 0 for k, v in fc.items() if k not in ("js/app.js", "js/telemetry.js")), f"fetch 호출은 요약 메일 자동 발송(js/app.js 1곳)·익명 텔레메트리(js/telemetry.js 1곳)뿐: {fc}")
     tele_txt = (ROOT / "js/telemetry.js").read_text(encoding="utf-8")
     check("https://zynrvdbrcwybubgbihsd.supabase.co" in tele_txt and "/rest/v1/bamsum_sessions" in tele_txt and "sb_publishable_" in tele_txt and "service_role" not in tele_txt, "텔레메트리: 공개(publishable) 키·공개 엔드포인트만 사용")
     check(not s["emails"], "공개 저장소에 개인 이메일 하드코딩 0")
@@ -649,7 +649,7 @@ def run():
         check(not errsE["console"] and not errsE["pageerror"], f"배터리·딤 콘솔 오류 0 {errsE['console'][:2]} {errsE['pageerror'][:2]}")
         ctxE.close()
 
-        # --- E2. 설정: 초저조도 토글·강도(최저/어둡게/보통) · 이메일·웹훅 입력 저장 (localStorage) ---
+        # --- E2. 설정: 초저조도 토글·강도(최저/어둡게/보통) · 이메일·동의·삭제·웹훅 입력 저장 (localStorage) ---
         ctxS, pageS, errsS = new_page(b, 390, 844, mobile=True)
         pageS.goto(base, wait_until="load")
         pageS.wait_for_timeout(400)
@@ -663,14 +663,19 @@ def run():
           pressed: Array.from(document.querySelectorAll('.dim-pill')).filter(p => p.getAttribute('aria-pressed') === 'true').map(p => p.innerText.trim()),
           emailVal: document.getElementById('summaryEmail').value, emailType: document.getElementById('summaryEmail').type,
           emailPh: document.getElementById('summaryEmail').getAttribute('placeholder'),
+          consentType: document.getElementById('summaryConsent').type, consentChecked: document.getElementById('summaryConsent').checked,
+          consentLabel: (document.querySelector('label[for="summaryConsent"]') || {}).innerText,
+          clearText: document.getElementById('summaryEmailClear').innerText.trim(),
           whVal: document.getElementById('summaryWebhook').value, whType: document.getElementById('summaryWebhook').type,
           whPh: document.getElementById('summaryWebhook').getAttribute('placeholder')
         })""")
         sd = e["settings_default"]
         check(sd["toggle"] == "true" and sd["toggleOn"] and sd["toggleText"] == "켜짐", "설정: 야간 초저조도 화면 기본 켜짐")
         check(sd["pills"] == ["최저", "어둡게", "보통"] and sd["pressed"] == ["최저"], f"설정: 초저조도 강도 최저/어둡게/보통 (기본 최저): {sd['pills']} {sd['pressed']}")
-        check(sd["emailType"] == "email" and sd["emailVal"] == "" and sd["emailPh"] == "example@gmail.com", "설정: 종료 요약 이메일 입력칸 기본 비어 있음")
-        check(sd["whType"] == "url" and sd["whVal"] == "" and "script.google.com" in sd["whPh"], "설정: 선택 웹훅 URL 입력칸 기본 비어 있음")
+        check(sd["emailType"] == "email" and sd["emailVal"] == "" and sd["emailPh"] == "example@gmail.com", "설정: 아침 요약 이메일 입력칸 기본 비어 있음")
+        check(sd["consentType"] == "checkbox" and sd["consentChecked"] is False and "종료 시 위 이메일로 요약 메일 발송에 동의해요" in (sd["consentLabel"] or ""), "설정: 명시 동의 체크박스 기본 꺼짐·문구")
+        check("삭제" in sd["clearText"], "설정: 저장 이메일 삭제 버튼")
+        check(sd["whType"] == "url" and sd["whVal"] == "" and "script.google.com" in sd["whPh"], "설정: 고급 웹훅 URL 입력칸 기본 비어 있음")
 
         pageS.click('.dim-pill[data-dimlevel="어둡게"]')
         pageS.wait_for_timeout(200)
@@ -696,17 +701,40 @@ def run():
 
         pageS.fill("#summaryEmail", "night-test@example.org")
         pageS.wait_for_timeout(200)
-        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryEmail')") == "night-test@example.org", "요약 받을 이메일 localStorage 저장")
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryEmail')") == "night-test@example.org", "아침 요약 이메일 localStorage 저장")
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryConsent')") is None and not pageS.is_checked("#summaryConsent"), "이메일만 입력: 동의는 자동 체크되지 않음")
+        # 잘못된 이메일 형식에서는 동의 체크가 거부된다
+        pageS.fill("#summaryEmail", "not-an-email")
+        pageS.wait_for_timeout(150)
+        pageS.click("#summaryConsent")
+        pageS.wait_for_timeout(150)
+        check(not pageS.is_checked("#summaryConsent") and pageS.evaluate("() => localStorage.getItem('bamsum.summaryConsent')") is None, "잘못된 이메일 + 동의 체크 → 거부(체크 해제)")
+        check("형식이 올바르지 않아요" in pageS.inner_text("#summaryEmailNote"), f"이메일 형식 경고 문구: {pageS.inner_text('#summaryEmailNote')!r}")
+        pageS.fill("#summaryEmail", "night-test@example.org")
+        pageS.wait_for_timeout(200)
+        pageS.click("#summaryConsent")
+        pageS.wait_for_timeout(200)
+        check(pageS.is_checked("#summaryConsent") and pageS.evaluate("() => localStorage.getItem('bamsum.summaryConsent')") == "1", "이메일 + 명시 동의 체크 → localStorage 저장")
+        pageS.locator("#mailAdvanced summary").click()
+        pageS.wait_for_timeout(200)
         pageS.fill("#summaryWebhook", "https://script.google.com/macros/s/TEST123/exec")
         pageS.wait_for_timeout(200)
-        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryWebhookUrl')") == "https://script.google.com/macros/s/TEST123/exec", "웹훅 URL localStorage 저장")
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryWebhookUrl')") == "https://script.google.com/macros/s/TEST123/exec", "고급 웹훅 URL localStorage 저장")
         pageS.reload(wait_until="load")
         pageS.wait_for_timeout(300)
-        e["settings_persist"] = pageS.evaluate("() => ({ e: document.getElementById('summaryEmail').value, w: document.getElementById('summaryWebhook').value })")
-        check(e["settings_persist"]["e"] == "night-test@example.org" and e["settings_persist"]["w"] == "https://script.google.com/macros/s/TEST123/exec", "이메일·웹훅 새로고침 유지")
+        e["settings_persist"] = pageS.evaluate("() => ({ e: document.getElementById('summaryEmail').value, w: document.getElementById('summaryWebhook').value, c: document.getElementById('summaryConsent').checked })")
+        check(e["settings_persist"]["e"] == "night-test@example.org" and e["settings_persist"]["w"] == "https://script.google.com/macros/s/TEST123/exec" and e["settings_persist"]["c"] is True, "이메일·동의·웹훅 새로고침 유지")
+        pageS.click("#dockSettings")
+        pageS.wait_for_timeout(700)
+        pageS.click("#summaryEmailClear")
+        pageS.wait_for_timeout(200)
+        e["settings_clear"] = pageS.evaluate("() => ({ e: document.getElementById('summaryEmail').value, c: document.getElementById('summaryConsent').checked, le: localStorage.getItem('bamsum.summaryEmail'), lc: localStorage.getItem('bamsum.summaryConsent') })")
+        check(e["settings_clear"]["e"] == "" and e["settings_clear"]["c"] is False and e["settings_clear"]["le"] is None and e["settings_clear"]["lc"] is None, f"삭제 버튼 → 이메일·동의 즉시 제거: {e['settings_clear']}")
+        pageS.locator("#mailAdvanced summary").click()
+        pageS.wait_for_timeout(200)
         pageS.fill("#summaryWebhook", "")
         pageS.wait_for_timeout(150)
-        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryWebhookUrl')") is None, "웹훅 비우면 저장값 제거(기본 외부 요청 0)")
+        check(pageS.evaluate("() => localStorage.getItem('bamsum.summaryWebhookUrl')") is None, "웹훅 비우면 저장값 제거(기본 발송 주소 사용)")
         check(not errsS["console"] and not errsS["pageerror"], f"설정 콘솔 오류 0 {errsS['console'][:2]} {errsS['pageerror'][:2]}")
         ctxS.close()
 
@@ -759,7 +787,7 @@ def run():
         check("추정 -21%" in pageN.inner_text("#batteryGauge"), f"권장 수면 6시간 → 추정 -21% 반영: {pageN.inner_text('#batteryGauge')!r}")
         ctxN.close()
 
-        # --- E5. 선택 웹훅 저장 시: 종료 → 자동 POST + 요약 메일 보내기 mailto(저장 이메일) ---
+        # --- E5. 이메일 + 명시 동의 + 저장 웹훅: 종료 → 숫자 요약만 자동 POST + 요약 메일 보내기 mailto ---
         ctxW, pageW, errsW = new_page(bm, 390, 844, mobile=True)
         captured = []
         def on_webhook(route):
@@ -769,31 +797,35 @@ def run():
         pageW.route("https://script.google.com/**", on_webhook)
         pageW.goto(base, wait_until="load")
         pageW.wait_for_timeout(400)
-        pageW.evaluate("() => { localStorage.setItem('bamsum.summaryWebhookUrl', 'https://script.google.com/macros/s/TEST123/exec'); localStorage.setItem('bamsum.summaryEmail', 'night-test@example.org'); }")
+        pageW.evaluate("() => { localStorage.setItem('bamsum.summaryWebhookUrl', 'https://script.google.com/macros/s/TEST123/exec'); localStorage.setItem('bamsum.summaryEmail', 'night-test@example.org'); localStorage.setItem('bamsum.summaryConsent', '1'); }")
         pageW.reload(wait_until="load")
         pageW.wait_for_timeout(400)
+        pageW.fill("#betaNote", "SECRET_MEMO_<script>alert(1)</script>")
         pageW.click("#startBtn")
         pageW.wait_for_selector("body.is-recording", timeout=6000)
         pageW.wait_for_timeout(700)
         pageW.click("#stopBtn")
         pageW.wait_for_timeout(900)
-        e["webhook"] = {"captured": captured}
-        check(len(captured) == 1 and captured[0]["method"] == "POST" and captured[0]["url"] == "https://script.google.com/macros/s/TEST123/exec", f"웹훅 저장 시 종료 → 자동 POST 1회: {captured[:1]}")
+        e["webhook"] = {"captured": len(captured)}
+        check(len(captured) == 1 and captured[0]["method"] == "POST" and captured[0]["url"] == "https://script.google.com/macros/s/TEST123/exec", f"이메일+동의+웹훅 저장 시 종료 → 자동 POST 1회: {len(captured)}")
         if captured:
             check("text/plain" in captured[0]["ct"].lower(), f"Content-Type text/plain (CORS 프리플라이트 회피): {captured[0]['ct']!r}")
             try:
                 pj = json.loads(captured[0]["post"] or "{}")
             except Exception:
                 pj = {}
-            e["webhook_payload"] = {k: (str(v)[:120] if k != "body" else str(v)[:200]) for k, v in pj.items()}
-            check(all(k in pj for k in ("subject", "body", "summary", "sentAt")), "웹훅 payload {subject, body, summary, sentAt}")
-            check("밤숨체크 베타 테스트 요약" in str(pj.get("body", "")) and "원본 음성 저장 0 B" in str(pj.get("summary", "")), "웹훅 본문에 종료 요약 포함")
+            sm = pj.get("summary") if isinstance(pj.get("summary"), dict) else {}
+            e["webhook_payload"] = {"keys": sorted(pj.keys()), "summary_keys": sorted(sm.keys()), "to": pj.get("to")}
+            check(pj.get("v") == 1 and pj.get("to") == "night-test@example.org" and pj.get("consent") is True, f"자동 발송 payload(v/to/consent): {e['webhook_payload']}")
+            check(all(k in sm for k in ("date", "measured", "durationMin", "cough", "loud", "sensitivity", "sessions", "snore", "snoreMin", "interrupted")), f"숫자 요약 필드 포함: {sorted(sm.keys())}")
+            check(not any(k in pj for k in ("subject", "body", "summaryText", "html")) and "SECRET_MEMO" not in (captured[0]["post"] or "") and "script" not in (captured[0]["post"] or "").lower(), "임의 본문·메모·HTML 없음(숫자만)")
         e["webhook_status"] = pageW.inner_text("#briefMailStatus")
         check("요약 메일 자동 발송 요청됨" in e["webhook_status"], f"자동 발송 상태 문구: {e['webhook_status']!r}")
         href2 = pageW.get_attribute("#briefMailBtn", "href") or ""
         check(href2.startswith("mailto:night-test%40example.org?") or href2.startswith("mailto:night-test@example.org?"), f"저장 이메일로 mailto 채움: {href2[:48]!r}")
         body2 = urllib.parse.unquote(href2.split("body=", 1)[1]) if "body=" in href2 else ""
         check("밤숨체크 베타 테스트 요약" in body2 and "기침 유사 총계" in body2 and "원본 음성 저장 0 B · 음성 전송 없음 · 익명 수치만 기록" in body2, "mailto 본문에 종료 요약 전체 포함")
+        check("코골이 유사" in body2 and "참고용 소리 패턴" in body2, "mailto 본문에 참고용 소리 패턴 포함")
         check(not errsW["console"] and not errsW["pageerror"], f"웹훅 콘솔 오류 0 {errsW['console'][:2]} {errsW['pageerror'][:2]}")
         ctxW.close()
 
@@ -814,7 +846,7 @@ def run():
         pageH.route("**/*", _all_requests)
         pageH.goto(base, wait_until="load")
         pageH.wait_for_timeout(400)
-        pageH.evaluate("() => localStorage.setItem('bamsum.summaryWebhookUrl', 'http://insecure.example.org/hook')")
+        pageH.evaluate("() => { localStorage.setItem('bamsum.summaryWebhookUrl', 'http://insecure.example.org/hook'); localStorage.setItem('bamsum.summaryEmail', 'night-test@example.org'); localStorage.setItem('bamsum.summaryConsent', '1'); }")
         pageH.reload(wait_until="load")
         pageH.wait_for_timeout(400)
         pageH.click("#startBtn")
@@ -823,7 +855,7 @@ def run():
         pageH.click("#stopBtn")
         pageH.wait_for_timeout(700)
         e["insecure_ext"] = [u for u in capturedH if is_unexpected_external(u, base)]
-        check(not e["insecure_ext"], f"https 아닌 웹훅은 자동 발송 안 함: {e['insecure_ext'][:2]}")
+        check(not e["insecure_ext"], f"https 아닌 웹훅은 자동 발송 안 함(기본 주소로도 안 보냄): {e['insecure_ext'][:2]}")
         ctxH.close()
 
         # --- E7. ?webhook=<encoded https url> 쿼리로 저장 + 주소창에서 즉시 제거 -------------

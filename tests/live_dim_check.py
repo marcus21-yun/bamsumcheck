@@ -19,7 +19,7 @@ EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
 URL = os.environ.get("BAM_URL", "https://bamsumcheck.diariolabs.com/")
 OUT = os.environ.get("BAM_OUT", "/workspace/work/bamsumcheck-web-v2/shots")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
-VER = "20270101a"
+VER = "20270101b"
 TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
 
 res = {"url": URL, "errors": []}

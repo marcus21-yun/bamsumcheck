@@ -58,7 +58,7 @@ for rel in FILES:
     check("MediaRecorder" not in t, f"MediaRecorder 0: {rel}")
     check(not re.search(r"(?:src|href)\s*=\s*[\"']https?://", t), f"external src/href 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
-check('?v=20270101a' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20270101a")
+check('?v=20270101b' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20270101b")
 for rel in FILES:
     t = (ROOT / rel).read_text(encoding="utf-8")
     mails = [m for m in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", t) if m != "example@gmail.com"]
@@ -434,6 +434,8 @@ with sync_playwright() as p:
     """
     ctx, page, errs = new_ctx(b2, init_script=bat_init)
     page.goto(base, wait_until="load"); page.wait_for_timeout(700)
+    check(page.locator("#emailHintBtn").is_visible() and "아침 요약 메일" in page.inner_text("#emailHintBtn"), "홈 첫 화면 1줄 안내: 아침 요약 메일 받기(선택)")
+    check(page.evaluate("() => localStorage.getItem('bamsum.summaryConsent')") is None, "동의 없이 자동 발송 없음")
     g = page.evaluate("""() => {
       const g = document.getElementById('batteryGauge'), r = g.getBoundingClientRect();
       const t = document.querySelector('.batt-track').getBoundingClientRect();
@@ -448,10 +450,13 @@ with sync_playwright() as p:
     check(page.get_attribute("#dimModeToggle", "aria-checked") == "true" and page.inner_text("#dimModeToggle").strip() == "켜짐", "설정: 야간 초저조도 기본 켜짐")
     check([p.strip() for p in page.locator(".dim-pill").all_inner_texts()] == ["최저", "어둡게", "보통"], "설정: 초저조도 최저/어둡게/보통")
     check(page.get_attribute('.dim-pill[data-dimlevel="최저"]', "aria-pressed") == "true", "설정: 초저조도 기본 최저")
-    check(page.input_value("#summaryEmail") == "" and page.get_attribute("#summaryEmail", "type") == "email", "설정: 요약 받을 이메일 기본 비어 있음")
-    check(page.input_value("#summaryWebhook") == "" and page.get_attribute("#summaryWebhook", "type") == "url", "설정: 웹훅 URL 기본 비어 있음")
+    check(page.input_value("#summaryEmail") == "" and page.get_attribute("#summaryEmail", "type") == "email", "설정: 아침 요약 이메일 기본 비어 있음")
+    wh0 = page.evaluate("() => ({ v: document.getElementById('summaryWebhook').value, t: document.getElementById('summaryWebhook').type, c: document.getElementById('summaryConsent').checked, ct: document.getElementById('summaryConsent').type })")
+    check(wh0["v"] == "" and wh0["t"] == "url", "설정: 고급 웹훅 URL 기본 비어 있음")
+    check(wh0["ct"] == "checkbox" and wh0["c"] is False, "설정: 명시 동의 체크박스 기본 꺼짐")
     page.fill("#summaryEmail", "night-test@example.org"); page.wait_for_timeout(150)
     check(page.evaluate("() => localStorage.getItem('bamsum.summaryEmail')") == "night-test@example.org", "이메일 localStorage 저장")
+    check(page.evaluate("() => localStorage.getItem('bamsum.summaryConsent')") is None, "이메일만 입력: 동의 없음(자동 발송 안 함)")
     page.click('.dim-pill[data-dimlevel="어둡게"]'); page.wait_for_timeout(150)
     check(page.evaluate("() => localStorage.getItem('bamsum.dimLevel')") == "어둡게", "초저조도 강도 저장")
     page.click('.dim-pill[data-dimlevel="최저"]'); page.wait_for_timeout(150)

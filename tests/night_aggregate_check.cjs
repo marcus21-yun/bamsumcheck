@@ -122,7 +122,11 @@ const server = http.createServer((req, res) => {
   }
 
   async function recordAndStop(page) {
-    await page.evaluate(() => { localStorage.setItem('bamsum.summaryWebhookUrl', 'https://webhook.example.test/summary'); });
+    await page.evaluate(() => {
+      localStorage.setItem('bamsum.summaryWebhookUrl', 'https://webhook.example.test/summary');
+      localStorage.setItem('bamsum.summaryEmail', 'night-test@example.org');
+      localStorage.setItem('bamsum.summaryConsent', '1');
+    });
     await page.evaluate(() => document.getElementById('startBtn').click());
     await page.waitForFunction(() => BamApp.isRecording());
     await page.evaluate(() => {
@@ -194,7 +198,8 @@ const server = http.createServer((req, res) => {
     const beforeCount = webhooks.length;
     const ended = await recordAndStop(page);
     ok(ended.mail.includes('기침 유사 총계: 212회') && ended.mail.includes('마이크 측정 3회 합산'), '종료 요약 mailto: 새 측정까지 합산');
-    ok(webhooks.length === beforeCount + 1 && webhooks[webhooks.length - 1].body === ended.mail, '종료 요약 웹훅(가로챈 요청): 같은 합산 내용');
+    const autoPayload = webhooks[webhooks.length - 1] || {};
+    ok(webhooks.length === beforeCount + 1 && autoPayload.to === 'night-test@example.org' && autoPayload.consent === true && autoPayload.summary && autoPayload.summary.cough === 212 && autoPayload.summary.sessions === 3, '종료 요약 자동 발송(가로챈 요청): 숫자 요약 합산 212회·3회·임의 본문 없음');
     ok(ended.brief.includes('같은 밤 마이크 측정 3회 합산') && ended.brief.includes('기침 유사 212회'), '종료 브리핑: 합산');
     await context.close();
 

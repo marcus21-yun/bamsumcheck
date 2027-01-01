@@ -11,9 +11,31 @@
 
 - 원본 음성·이름·이메일·전화번호 등 개인정보는 **전송하지 않아요**. 보내는 값은 숫자와 짧은 enum뿐:
   `session_key`(무작위 UUID) · `event_type`(`start`/`heartbeat`/`stop`/`interrupt`) · `started_at` · `ended_at` · `duration_sec` · `cough_count` · `loud_count` · `bg_db` · `peak_db` · `sensitivity`(`low`/`normal`/`high`) · `device_type`(`ios`/`android`/`desktop`/`other`) · `app_version` · `user_agent_short`(예: `iOS/Safari` — 원본 UA 문자열 아님)
+  + 참고용 소리 패턴(숫자만 · 원본 음성 0 B): `snore_count`(코골이 유사 추정 횟수) · `snore_minutes`(코골이 유사가 감지된 분 수) · `pause_count` / `max_pause_sec`(코골이 유사 구간 사이 10초 이상 연속 조용 간격 — 측정 불가면 **NULL**) · `quiet_ratio`(측정 프레임 중 배경 소음 수준 비율 0~100 정수 %) · `interrupted_count`(측정 중 화면 숨김·오디오 중단 횟수). 기존 컬럼·데이터는 그대로 두고 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`로만 추가했어요.
 - 호스트: Supabase 무료 프로젝트 `didutaketodaymed` (`zynrvdbrcwybubgbihsd.supabase.co`)의 `public.bamsum_sessions` 테이블. 클라이언트에는 공개(publishable) 키만 들어가며, RLS로 `anon`은 **INSERT만** 가능(SELECT/UPDATE/DELETE 차단)하고 CHECK 제약으로 범위 밖 값을 거부합니다. 스키마는 `supabase/bamsum_sessions.sql`.
-- 보내는 시점: 실제 마이크 측정 시작(`start`) · 5분마다/화면 숨김(`heartbeat`) · 종료(`stop`) · 중단(`interrupt`). 실패해도 화면·로컬 기록·요약 메일에 영향 없이 조용히 넘어갑니다.
-- 테스트 모드(MANUAL)·예시(DEMO) 기록은 보내지 않습니다. 기존 localStorage 3일 기록과 선택 웹훅 요약 메일은 그대로예요.
+- 보내는 시점: 실제 마이크 측정 시작(`start`) · 5분마다/화면 숨김(`heartbeat`, 같은 순간 `visibilitychange`+`pagehide`가 겹쳐도 **2초 디바운스**로 1행만) · 종료(`stop`) · 중단(`interrupt`). 실패해도 화면·로컬 기록·요약 메일에 영향 없이 조용히 넘어갑니다.
+- 테스트 모드(MANUAL)·예시(DEMO) 기록은 보내지 않습니다.
+
+## 아침 요약 메일 자동 발송 (선택 · 명시 동의)
+
+- 설정의 **`아침 요약 받을 이메일(선택)`** 과 **`종료 시 위 이메일로 요약 메일 발송에 동의해요`** 체크박스를 모두 채운 경우에만, 측정을 종료할 때 숫자 요약을 한 번 자동 발송해요. 이메일·동의는 그 기기 `localStorage`에만 저장되고, **삭제** 버튼으로 즉시 지울 수 있어요. 주소를 바꾸면 이전 동의는 자동으로 풀립니다.
+- 홈 첫 화면 위쪽의 1줄 안내(`✉️ 아침 요약 메일 받기 (선택) ›`)를 누르면 설정의 이메일 칸으로 바로 이동해요.
+- 발송 주소는 `js/app.js`의 `SUMMARY_MAIL_ENDPOINT`(구글 앱스 스크립트 웹앱 `/exec`, 무료)이고, 서버 코드는 `apps-script/bamsumcheck-summary-mailer/Code.gs`예요. 고정 제목 `[밤숨체크] 오늘 아침 수면 소리 요약`, 고정 템플릿(`참고용 소리 패턴 · 의료 진단 아님`), **숫자 필드만** 사용해 임의 HTML·메모·제목은 넣을 수 없어요.
+- 서버 쪽 안전장치: 동의(`consent === true`) 없으면 거부 · 이메일 형식/길이 검증 · 요청 2 KB 상한 · 같은 주소 5분에 1통(`CacheService`) · 하루 전체 90통 상한. 받는 주소는 메일 발송에만 쓰고 어디에도 저장하지 않아요.
+- 기존 `📧 요약 메일 보내기`(`mailto:`) 버튼은 그대로 동작하고, 설정의 `고급 — 다른 자동 발송 주소`에 https 주소를 저장하면 그 주소로만 보내요(https가 아니면 발송 안 함).
+
+## 참고용 소리 패턴 — 무엇이 실제 측정이고 무엇이 추정인가
+
+| 항목 | 방법 | 성격 |
+| --- | --- | --- |
+| `기침 유사` (`cough_count`) | 배경 대비 +15 dB·-46 dBFS 이상, 150~600 ms, 영교차율 중간~높음 | 규칙 기반 **휴리스틱** |
+| `큰 소리` (`loud_count`) | 배경 대비 +12 dB·-42 dBFS 이상, 800 ms 이상 지속 | 규칙 기반 **휴리스틱** |
+| `코골이 유사` (`snore_count` · `snore_minutes`) | 250 ms~8초 지속 + 낮은 영교차율(저주파) + 배경 대비 +12 dB·-46 dBFS 이상. 감지된 1분 칸 수를 분으로 셈 | **v1 추정** (주파수 스펙트럼 분석 아님 · 영교차율만 사용) |
+| `정적 간격` (`pause_count` · `max_pause_sec`) | 코골이 유사가 연속 감지된 사이의 **연속 조용 구간**만 계산. 10초 이상이면 pause. 조용하거나 코골이 유사가 부족하면 **NULL(측정 안 됨)** | **v1 추정** · 의료 지표 아님 |
+| `조용한 비율` (`quiet_ratio`) | 첫 5초 보정 뒤 측정 프레임 중 배경 대비 +6 dB 이하(또는 절대 하한 미만) 프레임 비율 | 실제 **측정값** |
+| `화면 숨김·마이크 중단` (`interrupted_count`) | 측정 중 `visibilitychange(hidden)`·오디오 상태 비정상 전환·트랙 종료 횟수(1.5초 내 중복 1회) | 실제 **측정값** |
+
+- 모든 값은 기기 안에서 숫자로만 계산하며 **원본 음성 0 B**를 유지합니다. 웹 API에서 주파수 스펙트럼을 쓰지 않으므로 `코골이 유사`·`정적 간격`은 거친 추정치이고, 옆 사람·TV·선풍기·반려동물 소리에 영향을 받을 수 있어요. **수면무호흡 등 의학적 판단에 쓰면 안 됩니다.**
 
 ## 오늘 밤 바로 해 볼 수 있는 것
 
@@ -30,6 +52,7 @@
    - 배경 대비 상승폭(`delta`)과 **절대 음량 하한(dBFS)**을 AND로 함께 만족해야 센다 — 매우 조용한 침실(`-77 dB`)에서 배경 대비 `+12 dB`가 아직 `-65 dBFS`밖에 안 되는 오탐을 막는다.
    - `기침 유사`: 배경 대비 +15 dB 이상 **AND** -46 dBFS 이상, 150~600 ms, 영교차율 중간~높음, 1초 쿨다운.
    - `큰 소리 구간`: 배경 대비 +12 dB 이상 **AND** -42 dBFS 이상, 800 ms 이상 지속.
+   - `코골이 유사(v1 추정)`: 250 ms~8초 지속, 낮은 영교차율(저주파), 배경 대비 +12 dB·-46 dBFS 이상. `정적 간격`은 코골이 유사 구간 사이의 10초 이상 연속 조용 구간만 세고, 측정할 수 없으면 NULL로 남깁니다.
    - `설정 → 소리 민감도`(낮음 / 보통 기본 / 높음)로 위 문턱을 ±4 dB 조정 (`bamsum.micSensitivity`, 기본 `normal`).
    - 10분 단위 버킷(`event_buckets_10m`)으로 즉시 집계 — 1분만 재 봐도 0번 버킷에 바로 반영됩니다.
 3. **3일 로컬 누적 (localStorage `bamsum.web.v1`)**
@@ -50,6 +73,8 @@
 - 웹 브라우저는 **화면이 꺼지거나 잠금 상태가 되면 마이크를 계속 쓸 수 없어요.** 그래서 이 웹 버전은 *충전기를 꽂고 화면을 켜 둔 채* 측정합니다.
 - 잠금화면 백그라운드 측정, 충전 시 알림으로 1탭 시작, 더 정확한 소리 구분은 추후 **안드로이드 앱**에서 지원할 예정입니다.
 - `기침 유사 소리`·`큰 소리 구간`은 소리 크기와 길이만 보는 단순 규칙 집계라서 옆 사람·TV·반려동물·선풍기 소리가 함께 세어질 수 있습니다.
+- `코골이 유사`·`정적 간격`은 영교차율 기반 v1 추정이라 주파수 대역을 정확히 분리하지 못합니다. 정적 간격이 NULL이면 "0회"가 아니라 **잴 수 없었다**는 뜻입니다.
+- 자동 요약 메일은 이메일·동의를 입력한 기기에서만 발송되며, 메일 발송은 무료 구글 앱스 스크립트 한도(하루 90통 상한) 안에서 동작합니다.
 
 ## 파일
 
@@ -63,8 +88,11 @@
 - `tests/oneclick_check.py` · `tests/detector_sensitivity_check.py` — 원클릭 시작·링·점·중단 복구 / 소리 감지 민감도 3단
 - `tests/scaffold_check.py` — 단일 고정 뼈대 정합성 (대기↔측정 중↔초저조도 좌표 delta ≤ 1px · 하단 분리 종료 버튼 없음 · 드로어)
 - `tests/detector_sensitivity_check.py` — 감지 임계값 시뮬레이션 (수정 전/후 비교 · 민감도 3단 · 합성 파형 E2E)
-- `tests/telemetry_ios_check.py` — 익명 수치 payload·실패 무해성·375×667 `?` 겹침 0·iOS Safari 안내·25초 마이크 대기
-- `supabase/bamsum_sessions.sql` — Supabase 테이블·RLS·CHECK 제약 스키마
+- `tests/telemetry_ios_check.py` — 익명 수치 payload·heartbeat 2초 디바운스·실패 무해성·375×667 `?` 겹침 0·iOS Safari 안내·25초 마이크 대기
+- `tests/email_auto_summary_check.py` — 선택 이메일·명시 동의·삭제 버튼·종료 자동 발송(숫자만)·Code.gs 검증/속도 제한/하루 상한 단위 검증
+- `tests/sleep_pattern_check.py` — 코골이 유사·정적 간격(v1 추정)·조용한 비율·중단 횟수 규칙 시뮬레이션 + 텔레메트리·메일 배선
+- `apps-script/bamsumcheck-summary-mailer/Code.gs` — 구글 앱스 스크립트 아침 요약 메일러 (고정 템플릿 · 속도 제한)
+- `supabase/bamsum_sessions.sql` — Supabase 테이블·RLS·CHECK 제약 스키마 (+ 참고용 소리 패턴 컬럼 additive ALTER)
 - `shots/` — 검증 스크린샷
 
 ## 금지어 0건

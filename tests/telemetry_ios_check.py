@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """밤숨체크 PR #8 검증 — 익명 수치 텔레메트리(Supabase INSERT 전용) + 아이폰 Safari 버그 3건
 
-- 정적: 공개(publishable) 키만 사용 · service_role/원본 UA 없음 · 허용된 숫자/enum 필드만 · 캐시버전 20270101a
+- 정적: 공개(publishable) 키만 사용 · service_role/원본 UA 없음 · 허용된 숫자/enum 필드만 · 캐시버전 20270101b
 - 텔레메트리: 실제 마이크 시작→start, 화면 숨김(pagehide)→heartbeat, 종료→stop, 중단→interrupt (같은 session_key)
   · payload 키·타입·범위가 Supabase CHECK 제약 안 (원본 음성·이름·이메일·전화번호 없음)
   · 테스트 모드(MANUAL)는 전송 0
@@ -41,6 +41,7 @@ ALLOWED_FIELDS = {
     "session_key", "event_type", "started_at", "ended_at", "duration_sec",
     "cough_count", "loud_count", "bg_db", "peak_db", "sensitivity",
     "device_type", "app_version", "user_agent_short",
+    "snore_count", "snore_minutes", "pause_count", "max_pause_sec", "quiet_ratio", "interrupted_count",
 }
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 IOS_SAFARI_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
@@ -72,9 +73,10 @@ check("sb_publishable_" in tele and "service_role" not in tele.lower(), "공개(
 check("userAgent" in tele and "user_agent_short" in tele and "iOS/Safari" in tele, "기기 판별은 짧은 라벨(user_agent_short)만")
 check("MediaRecorder" not in tele and "Blob" not in tele and "AudioContext" not in tele, "텔레메트리에 음성 데이터 경로 없음")
 check("heartbeat" in tele and "keepalive" in tele, "heartbeat · keepalive 지원")
+check("HEARTBEAT_DEBOUNCE_MS = 2000" in tele and "lastHeartbeatAt" in tele, "heartbeat 2초 디바운스 상수·상태")
 
 html = (ROOT / "index.html").read_text(encoding="utf-8")
-for asset in ["css/app.css?v=20270101a", "js/store.js?v=20270101a", "js/telemetry.js?v=20270101a", "js/detector.js?v=20270101a", "js/app.js?v=20270101a"]:
+for asset in ["css/app.css?v=20270101b", "js/store.js?v=20270101b", "js/telemetry.js?v=20270101b", "js/detector.js?v=20270101b", "js/app.js?v=20270101b"]:
     check(asset in html, f"cache-bust {asset}")
 check("음성 녹음·전송 없음 · 익명 수치만 기록" in html, "헤더/푸터 미시카피: 음성 녹음·전송 없음 · 익명 수치만 기록")
 check("서버 전송 0 B" not in html and "서버 전송 0 B" not in (ROOT / "js/app.js").read_text(encoding="utf-8"), "거짓이 된 '서버 전송 0 B' 문구 0")
@@ -218,7 +220,37 @@ with sync_playwright() as p:
         check(isinstance(st.get("cough_count"), int) and isinstance(st.get("loud_count"), int), "stop: cough_count·loud_count 정수")
         check(st.get("bg_db") is None or (-140 <= st["bg_db"] <= 0), f"stop: bg_db 범위(-140..0): {st.get('bg_db')!r}")
         check(st.get("peak_db") is None or (-140 <= st["peak_db"] <= 0), f"stop: peak_db 범위(-140..0): {st.get('peak_db')!r}")
+        check(isinstance(st.get("snore_count"), int) and st["snore_count"] >= 0, f"stop: snore_count 정수: {st.get('snore_count')!r}")
+        check(isinstance(st.get("snore_minutes"), int) and 0 <= st["snore_minutes"] <= 1440, f"stop: snore_minutes 정수(0..1440): {st.get('snore_minutes')!r}")
+        check(isinstance(st.get("interrupted_count"), int) and st["interrupted_count"] >= 0, f"stop: interrupted_count 정수: {st.get('interrupted_count')!r}")
+        check(st.get("quiet_ratio") is None or (isinstance(st["quiet_ratio"], int) and 0 <= st["quiet_ratio"] <= 100), f"stop: quiet_ratio 0..100 정수: {st.get('quiet_ratio')!r}")
+        check(st.get("pause_count") is None or isinstance(st["pause_count"], int), f"stop: pause_count 정수 또는 NULL(측정 불가): {st.get('pause_count')!r}")
+        check(st.get("max_pause_sec") is None or isinstance(st["max_pause_sec"], int), f"stop: max_pause_sec 정수 또는 NULL: {st.get('max_pause_sec')!r}")
+        check("snore_count" not in body, "start 이벤트에는 소리 패턴 값 없음(측정 전)")
     check(not errs["pageerror"], f"A pageerror 0: {errs['pageerror'][:2]}")
+    ctx.close()
+
+    # ============ A2. heartbeat 2초 디바운스: visibilitychange(hidden)+pagehide 동시 발생 → 1행 ============
+    ctx, page, errs = new_ctx(bm, perms=["microphone"])
+    page.goto(base, wait_until="load")
+    page.wait_for_timeout(300)
+    page.click("#startBtn")
+    page.wait_for_selector("body.is-recording", timeout=6000)
+    page.wait_for_timeout(600)
+    hb0 = len([x for x in payloads(errs) if x.get("event_type") == "heartbeat"])
+    page.evaluate("""() => {
+      try { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); } catch (e) {}
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pagehide'));
+    }""")
+    page.wait_for_timeout(450)
+    hb1 = len([x for x in payloads(errs) if x.get("event_type") == "heartbeat"])
+    check(hb1 == hb0 + 1, f"visibilitychange(hidden)+pagehide 동시 → heartbeat 1건만: {hb0}→{hb1}")
+    page.wait_for_timeout(2200)
+    page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    page.wait_for_timeout(450)
+    hb2 = len([x for x in payloads(errs) if x.get("event_type") == "heartbeat"])
+    check(hb2 == hb1 + 1, f"2초 뒤 heartbeat 는 다시 전송(디바운스 해제): {hb1}→{hb2}")
     ctx.close()
 
     # ============ B. 중단(interrupt) 이벤트 + 연속 이벤트 ============
