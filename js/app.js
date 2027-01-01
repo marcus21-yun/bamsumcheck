@@ -300,29 +300,54 @@
     }, 4000);
   }
 
-  /* ---------- 종료 요약 메일 (mailto 링크 · 선택 웹훅 자동 발송) ---------- */
+  /* ---------- 아침 요약 메일 (선택 이메일 + 명시 동의 시 종료할 때 자동 발송) ---------- */
   var SUMMARY_EMAIL_KEY = 'bamsum.summaryEmail';
+  var SUMMARY_CONSENT_KEY = 'bamsum.summaryConsent';
   var SUMMARY_WEBHOOK_KEY = 'bamsum.summaryWebhookUrl';
+  /* 기본 발송 주소: 구글 앱스 스크립트 메일러(고정 제목·고정 템플릿·숫자만·속도 제한).
+     다른 주소를 쓰려면 설정의 '고급'에 https 주소를 저장한다. */
+  var SUMMARY_MAIL_ENDPOINT = 'https://script.google.com/macros/s/AKfycbwAjXOnXoeaf5o-N--GG5_N-v_aWcSJazfmUaglVnc8WwQxSvqy7zThQoykwV-QsDfN/exec';
+  var SUMMARY_EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}$/;
 
   function savedSummaryEmail() {
     try { return String(global.localStorage.getItem(SUMMARY_EMAIL_KEY) || '').trim(); } catch (e) { return ''; }
   }
+  function validSummaryEmail(v) {
+    var s = String(v == null ? '' : v).trim();
+    return s.length >= 6 && s.length <= 120 && SUMMARY_EMAIL_RE.test(s);
+  }
+  function savedSummaryConsent() {
+    try { return global.localStorage.getItem(SUMMARY_CONSENT_KEY) === '1'; } catch (e) { return false; }
+  }
+  function savedWebhookRaw() {
+    try { return String(global.localStorage.getItem(SUMMARY_WEBHOOK_KEY) || '').trim(); } catch (e) { return ''; }
+  }
   function savedWebhookUrl() {
-    try {
-      var u = String(global.localStorage.getItem(SUMMARY_WEBHOOK_KEY) || '').trim();
-      return /^https:\/\//i.test(u) ? u : '';
-    } catch (e) { return ''; }
+    var u = savedWebhookRaw();
+    return /^https:\/\//i.test(u) ? u : '';
+  }
+  /* 따로 저장한 주소가 있으면 그 주소만 쓴다. https가 아니면 발송하지 않는다(기본 주소로 몰래 보내지 않음). */
+  function summaryEndpoint() {
+    var raw = savedWebhookRaw();
+    if (raw) return /^https:\/\//i.test(raw) ? raw : '';
+    return SUMMARY_MAIL_ENDPOINT;
   }
 
   function loadSummaryMail() {
-    var em = el('summaryEmail'), wh = el('summaryWebhook');
+    var em = el('summaryEmail'), wh = el('summaryWebhook'), cs = el('summaryConsent');
     if (em) em.value = savedSummaryEmail();
-    if (wh) wh.value = (function () { try { return String(global.localStorage.getItem(SUMMARY_WEBHOOK_KEY) || ''); } catch (e) { return ''; } })();
+    if (wh) wh.value = savedWebhookRaw();
+    var consent = savedSummaryConsent();
+    if (consent && !validSummaryEmail(savedSummaryEmail())) {
+      consent = false;
+      try { global.localStorage.removeItem(SUMMARY_CONSENT_KEY); } catch (e) { /* noop */ }
+    }
+    if (cs) cs.checked = consent;
     updateSummaryMailNotes();
   }
 
   /* 주소에 붙인 ?webhook=<인코딩된 https URL> 을 이 기기에만 저장하고 주소창에서는 즉시 지운다.
-     공개 저장소에 주소를 적어 두지 않고도 한 번의 링크로 설정할 수 있게 한다. 없으면 아무 일도 하지 않아 외부 요청 0. */
+     없으면 아무 일도 하지 않는다. */
   function consumeWebhookParam() {
     try {
       var q = String(global.location.search || '');
@@ -348,14 +373,24 @@
   function updateSummaryMailNotes() {
     var emNote = el('summaryEmailNote'), whNote = el('summaryWebhookNote');
     var em = savedSummaryEmail();
+    var consent = savedSummaryConsent();
     if (emNote) {
-      emNote.textContent = em ? ('저장됨(이 기기에만): ' + em + ' — ‘요약 메일 보내기’를 누르면 이 주소로 메일 앱이 열려요.') : '비어 있어요 — 메일 주소 없이도 ‘요약 메일 보내기’는 열려요.';
-      emNote.classList.toggle('on', !!em);
+      var txt;
+      if (!em) txt = '비어 있어요 — 이메일을 넣고 아래 동의를 체크하면 종료할 때 아침 요약 메일을 한 번 보내요.';
+      else if (!validSummaryEmail(em)) txt = '이메일 형식이 올바르지 않아요 — example@gmail.com 형식으로 적어 주세요.';
+      else if (!consent) txt = '저장됨(이 기기에만): ' + em + ' — 아래 동의를 체크해야 종료할 때 자동으로 보내요.';
+      else txt = '저장됨(이 기기에만): ' + em + ' — 종료할 때 이 주소로 아침 요약 메일을 자동 발송해요.';
+      emNote.textContent = txt;
+      emNote.classList.toggle('on', validSummaryEmail(em) && consent);
+      emNote.classList.toggle('warn', !!em && !validSummaryEmail(em));
     }
     if (whNote) {
-      var u = savedWebhookUrl();
-      whNote.textContent = u ? '저장됨 — 종료할 때 이 주소로 요약을 자동 POST 해요.' : '비어 있음 — 종료 요약 자동 발송 안 함 (기본값) · https:// 주소만 자동 발송에 써요.';
+      var raw = savedWebhookRaw(), u = savedWebhookUrl();
+      if (!raw) whNote.textContent = '비어 있음 — 기본 발송 주소를 사용해요.';
+      else if (!u) whNote.textContent = 'https:// 주소만 자동 발송에 써요. 지금 값은 사용하지 않아요.';
+      else whNote.textContent = '저장됨 — 종료할 때 이 주소로 요약을 자동 POST 해요.';
       whNote.classList.toggle('on', !!u);
+      whNote.classList.toggle('warn', !!raw && !u);
     }
   }
 
@@ -363,8 +398,41 @@
     var em = el('summaryEmail');
     if (!em) return;
     var v = String(em.value || '').trim();
+    var prev = savedSummaryEmail();
+    /* 다른 주소로 바뀌면 이전 주소에 대한 동의는 지운다 — 주소마다 새로 동의 */
+    if (v !== prev) {
+      try { global.localStorage.removeItem(SUMMARY_CONSENT_KEY); } catch (e) { /* noop */ }
+      var cs = el('summaryConsent'); if (cs) cs.checked = false;
+    }
     try { if (v) global.localStorage.setItem(SUMMARY_EMAIL_KEY, v); else global.localStorage.removeItem(SUMMARY_EMAIL_KEY); } catch (e) { /* noop */ }
     updateSummaryMailNotes();
+  }
+
+  function onSummaryConsentChange() {
+    var cs = el('summaryConsent');
+    if (!cs) return;
+    var em = savedSummaryEmail();
+    if (cs.checked && !validSummaryEmail(em)) {
+      cs.checked = false;
+      try { global.localStorage.removeItem(SUMMARY_CONSENT_KEY); } catch (e) { /* noop */ }
+      updateSummaryMailNotes();
+      showToast('먼저 받을 이메일 주소를 정확히 입력해 주세요.');
+      return;
+    }
+    try { if (cs.checked) global.localStorage.setItem(SUMMARY_CONSENT_KEY, '1'); else global.localStorage.removeItem(SUMMARY_CONSENT_KEY); } catch (e) { /* noop */ }
+    updateSummaryMailNotes();
+  }
+
+  function clearSummaryEmail() {
+    var em = el('summaryEmail'), cs = el('summaryConsent');
+    if (em) em.value = '';
+    if (cs) cs.checked = false;
+    try {
+      global.localStorage.removeItem(SUMMARY_EMAIL_KEY);
+      global.localStorage.removeItem(SUMMARY_CONSENT_KEY);
+    } catch (e) { /* noop */ }
+    updateSummaryMailNotes();
+    showToast('저장된 이메일을 지웠어요.');
   }
 
   function onSummaryWebhookInput() {
@@ -393,28 +461,77 @@
     }
   }
 
-  /* 웹훅 URL을 사용자가 직접 저장했을 때만 POST. 비어 있으면 종료 요약 자동 발송 없음. */
+  /* 자동 발송: 이메일 + 명시 동의가 모두 있을 때만. 숫자 요약만 보낸다(임의 본문·메모 없음). */
   function autoSendSummary(s) {
-    var url = savedWebhookUrl();
+    var email = savedSummaryEmail();
+    if (!email || !savedSummaryConsent() || !validSummaryEmail(email)) return;
+    var url = summaryEndpoint();
     if (!url) return;
     var st = el('briefMailStatus');
-    var body = buildBetaText(s);
-    var payload = { subject: mailSubjectFor(s), body: body, summary: body, sentAt: new Date().toISOString() };
     function fail() {
       if (st) { st.classList.remove('on'); st.classList.add('err'); setText(st, '자동 발송 실패 — 아래 ‘📧 요약 메일 보내기’로 보내 주세요'); }
     }
     try {
       if (typeof global.fetch !== 'function') { fail(); return; }
       if (st) { st.classList.remove('on', 'err'); setText(st, '요약 메일 자동 발송 요청 중…'); }
+      var payload = buildSummaryPayload(s, email);
       Promise.resolve(global.fetch(url, {
         method: 'POST',
         mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        keepalive: true
       })).then(function () {
         if (st) { st.classList.remove('err'); st.classList.add('on'); setText(st, '요약 메일 자동 발송 요청됨'); }
       }).catch(fail);
     } catch (e) { fail(); }
+  }
+
+  function minutesOfDay(ts) {
+    var d = new Date(ts);
+    return Math.max(0, Math.min(1439, d.getHours() * 60 + d.getMinutes()));
+  }
+
+  /* 자동 발송용 숫자 요약 — 자유 텍스트(메모·HTML) 없이 숫자·짧은 enum 만 담는다. */
+  function buildSummaryPayload(s, email) {
+    var v = s ? S.nightViewFrom(state, s) : null;
+    var payload = { v: 1, to: String(email || '').trim(), consent: true, summary: null };
+    if (!v) {
+      payload.summary = { date: '', measured: false, durationMin: 0, cough: 0, loud: 0, sessions: 0 };
+      return payload;
+    }
+    var b = S.viewBuckets(state, v);
+    var t = S.viewTotals(state, v);
+    var noRec = (v.interruptReason === 'MIC_DENIED' || v.interruptReason === 'MANUAL' || v.mode === 'MANUAL' || v.mode === 'DEMO');
+    var endTs = v.endAt != null ? v.endAt : (v.lastSeenAt != null ? v.lastSeenAt : v.startAt);
+    var measuredMs = v.aggregated ? v.measuredMs : Math.max(0, endTs - v.startAt);
+    var pat = viewPattern(v);
+    var sens = 'normal';
+    if (v.aggregated && v.sensitivities && v.sensitivities.length > 1) sens = 'mixed';
+    else if (v.aggregated && v.sensitivities && v.sensitivities.length === 1) sens = v.sensitivities[0];
+    else if (v.sensitivity) sens = v.sensitivity;
+    var summary = {
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(v.nightDate || '')) ? String(v.nightDate) : '',
+      measured: !noRec,
+      startMin: minutesOfDay(v.startAt),
+      endMin: minutesOfDay(endTs),
+      durationMin: Math.max(0, Math.min(1440, Math.round(measuredMs / 60000))),
+      cough: b.length ? Math.max(0, Math.min(100000, Math.round(t.cough || 0))) : 0,
+      loud: b.length ? Math.max(0, Math.min(100000, Math.round(t.loud || 0))) : 0,
+      bgDb: v.noiseFloorDb != null ? Math.max(-140, Math.min(0, Math.round(v.noiseFloorDb * 10) / 10)) : null,
+      sensitivity: (sens === 'low' || sens === 'high' || sens === 'mixed') ? sens : 'normal',
+      sessions: Math.max(0, Math.min(50, v.sessionCount || 1))
+    };
+    if (pat) {
+      summary.snore = Math.max(0, Math.min(100000, pat.snoreCount));
+      summary.snoreMin = Math.max(0, Math.min(1440, pat.snoreMinutes));
+      if (pat.pauseCount != null) summary.pause = Math.max(0, Math.min(10000, pat.pauseCount));
+      if (pat.maxPauseSec != null) summary.maxPauseSec = Math.max(0, Math.min(86400, pat.maxPauseSec));
+      if (pat.quietPct != null) summary.quietPct = Math.max(0, Math.min(100, pat.quietPct));
+      summary.interrupted = Math.max(0, Math.min(1000, pat.interruptedCount));
+    }
+    payload.summary = summary;
+    return payload;
   }
 
   function buildRingTicks() {
@@ -976,14 +1093,66 @@
     (r.buckets || []).forEach(function (b) { cough += b.coughLikeCount || 0; loud += b.loudBurstCount || 0; });
     return { coughCount: cough, loudCount: loud };
   }
+  /* 참고용 소리 패턴(숫자만): 코골이 유사·정적 간격·조용한 비율·중단 횟수.
+     조용하거나 코골이 유사가 부족해 간격을 잴 수 없으면 pause 는 null 로 남긴다(0으로 지어내지 않음). */
+  function patternFromRec(r) {
+    var total = 0, quiet = 0;
+    (r.totalN || []).forEach(function (n) { total += n || 0; });
+    (r.quietN || []).forEach(function (n) { quiet += n || 0; });
+    var st = null;
+    try { st = (A && A.getStats && !r.testMode) ? A.getStats() : null; } catch (e) { st = null; }
+    var measurable = !!(st && st.pauseMeasurable);
+    return {
+      snoreCount: st && typeof st.snoreLike === 'number' ? Math.max(0, Math.round(st.snoreLike)) : 0,
+      snoreMinutes: st && typeof st.snoreMinutes === 'number' ? Math.max(0, Math.min(1440, Math.round(st.snoreMinutes))) : 0,
+      pauseCount: measurable ? Math.max(0, Math.round(st.pauseCount || 0)) : null,
+      maxPauseSec: measurable ? Math.max(0, Math.round(st.maxPauseSec || 0)) : null,
+      quietPct: total > 0 ? Math.max(0, Math.min(100, Math.round((quiet / total) * 100))) : null,
+      quietFrames: quiet, totalFrames: total,
+      interruptedCount: Math.max(0, Math.round(r.interruptCount || 0))
+    };
+  }
+  /* 같은 밤 합산 보기(view)에서 패턴 값을 모은다. 패턴 기록이 없는 옛 세션만 있으면 null. */
+  function viewPattern(v) {
+    if (!v) return null;
+    var list = (v.aggregated && v.nightSessions && v.nightSessions.length) ? v.nightSessions : [v];
+    var any = false, snore = 0, snoreMin = 0, pause = 0, maxPause = 0, quietF = 0, totalF = 0, interrupted = 0, measurable = false;
+    list.forEach(function (x) {
+      var pat = x && x.pattern;
+      if (!pat) return;
+      any = true;
+      snore += pat.snoreCount || 0;
+      snoreMin += pat.snoreMinutes || 0;
+      if (pat.pauseCount != null) { pause += pat.pauseCount; measurable = true; }
+      if (pat.maxPauseSec != null) maxPause = Math.max(maxPause, pat.maxPauseSec);
+      quietF += pat.quietFrames || 0;
+      totalF += pat.totalFrames || 0;
+      interrupted += pat.interruptedCount || 0;
+    });
+    if (!any) return null;
+    return {
+      snoreCount: snore, snoreMinutes: snoreMin,
+      pauseCount: measurable ? pause : null,
+      maxPauseSec: measurable ? maxPause : null,
+      quietPct: totalF > 0 ? Math.max(0, Math.min(100, Math.round((quietF / totalF) * 100))) : null,
+      interruptedCount: interrupted
+    };
+  }
   function telemetryInfo(r, endAt) {
     var t = telemetryTotals(r);
+    var pat = r.patternSnapshot || patternFromRec(r);
     var info = {
       sensitivity: r.session.sensitivity || micSensitivity,
       durationSec: Math.max(0, Math.round((endAt - r.session.startAt) / 1000)),
       coughCount: t.coughCount,
-      loudCount: t.loudCount
+      loudCount: t.loudCount,
+      snoreCount: pat.snoreCount,
+      snoreMinutes: pat.snoreMinutes,
+      quietPct: pat.quietPct,
+      interruptedCount: pat.interruptedCount
     };
+    if (pat.pauseCount != null) info.pauseCount = pat.pauseCount;
+    if (pat.maxPauseSec != null) info.maxPauseSec = pat.maxPauseSec;
     if (r.lastFloor != null) info.bgDb = r.lastFloor;
     if (r.peakDb != null) info.peakDb = r.peakDb;
     if (endAt != null) info.endedAt = endAt;
@@ -1111,6 +1280,8 @@
       b.disabled = false;
       if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
     }
+    var mailHint = el('emailHintBtn');
+    if (mailHint) mailHint.hidden = !!on;
     var hint = el('stageHint');
     if (hint) {
       if (on) { hint.textContent = '권한 팝업에서 [허용]을 눌러 주세요'; hint.hidden = false; }
@@ -1172,7 +1343,7 @@
 
     A.start({
       onTick: onAudioTick, onEvent: onAudioEvent, onState: onAudioState,
-      onTrackEnded: function () { if (rec) abortNightCheck('MIC_ENDED'); },
+      onTrackEnded: function () { if (rec) { noteInterruption(rec); persistRecording(); abortNightCheck('MIC_ENDED'); } },
       isStale: function () { return attempt.superseded || !!rec; }
     }).then(function (res) {
       if (attempt.superseded || activeAttempt !== attempt) {
@@ -1253,7 +1424,8 @@
       id: id, nightDate: nd, startAt: now, endAt: null, durationMin: 0,
       status: 'RECORDING', noiseFloorDb: null, interruptReason: null, mode: 'MIC',
       sensitivity: micSensitivity,
-      lastSeenAt: now, hiddenGapsMs: 0, ringMarkers: []
+      lastSeenAt: now, hiddenGapsMs: 0, ringMarkers: [],
+      pattern: { snoreCount: 0, snoreMinutes: 0, pauseCount: null, maxPauseSec: null, quietPct: null, quietFrames: 0, totalFrames: 0, interruptedCount: 0 }
     };
     state.night_sessions.push(session);
     var b0 = { sessionId: id, bucketIndex: 0, coughLikeCount: 0, loudBurstCount: 0, quietRatio: 0 };
@@ -1274,7 +1446,11 @@
       ringMarkers: [],
       peakDb: null,
       telemetry: null,
-      telemetryTimer: null
+      telemetryTimer: null,
+      interruptCount: 0,
+      lastInterruptAt: 0,
+      audioDown: false,
+      patternSnapshot: null
     };
     wakeState = ('wakeLock' in navigator) ? 'pending' : 'unsupported';
     S.save(state);
@@ -1298,10 +1474,20 @@
     s.hiddenGapsMs = rec.hiddenMs + (rec.hiddenAt ? Math.max(0, now - rec.hiddenAt) : 0);
     s.noiseFloorDb = rec.lastFloor != null ? Math.round(rec.lastFloor * 10) / 10 : null;
     s.ringMarkers = rec.ringMarkers || [];
+    s.pattern = patternFromRec(rec);
     state.event_buckets_10m = state.event_buckets_10m
       .filter(function (b) { return String(b.sessionId) !== String(s.id); })
       .concat(rec.buckets);
     S.save(state);
+  }
+
+  /* 화면 숨김·오디오 중단이 같은 순간에 겹쳐도 1.5초 안에는 한 번만 센다 */
+  function noteInterruption(r) {
+    if (!r) return;
+    var now = Date.now();
+    if (r.lastInterruptAt && (now - r.lastInterruptAt) < 1500) return;
+    r.lastInterruptAt = now;
+    r.interruptCount = (r.interruptCount || 0) + 1;
   }
 
   /* ---------- 오디오 콜백 ---------- */
@@ -1353,6 +1539,13 @@
 
   function onAudioState(st) {
     var au = el('bsAudio');
+    if (rec) {
+      if (st !== 'running') {
+        if (!rec.audioDown) { rec.audioDown = true; noteInterruption(rec); }
+      } else {
+        rec.audioDown = false;
+      }
+    }
     if (st !== 'running') {
       if (au) {
         au.hidden = false;
@@ -1555,10 +1748,13 @@
     rec = null;
     clearTimeout(audioWatchTimer);
     clearInterval(r.persistTimer);
+    var patternSnapA = patternFromRec(r);
+    r.patternSnapshot = patternSnapA;
     try { A.stop(); } catch (e) { /* noop */ }
     releaseWakeLock(r);
     var ts = typeof atTs === 'number' ? atTs : Date.now();
     var s = r.session;
+    s.pattern = patternSnapA;
     s.endAt = ts;
     s.interruptedAt = ts;
     s.status = 'INTERRUPTED';
@@ -1762,11 +1958,14 @@
     rec = null;
     clearTimeout(audioWatchTimer);
     clearInterval(r.persistTimer);
+    var patternSnap = patternFromRec(r);
+    r.patternSnapshot = patternSnap;
     A.stop();
     releaseWakeLock(r);
 
     var endAt = Date.now();
     var s = r.session;
+    s.pattern = patternSnap;
     s.endAt = endAt;
     s.status = 'COMPLETED';
     s.interruptReason = r.testMode ? 'MANUAL_TEST' : 'USER_STOP';
@@ -1826,6 +2025,14 @@
         L.push('멈춤 시각: ' + fmtClock(stopTs) + ' (사유: ' + reasonLabel(s.interruptReason) + ')');
       }
       L.push('기침 유사 총계: ' + (b.length ? t.cough + '회' : '—') + ' / 큰 소리 구간 총계: ' + (b.length ? t.loud + '회' : '—'));
+      var pat = viewPattern(s);
+      if (pat) {
+        L.push('[참고용 소리 패턴 · 의료 판단 아님]');
+        L.push('코골이 유사(저주파 지속 소리 추정): ' + pat.snoreCount + '회 · 감지된 분 ' + pat.snoreMinutes + '분');
+        L.push('코골이 유사 구간 사이 10초 이상 정적 간격: ' + (pat.pauseCount == null ? '측정 안 됨(코골이 유사 감지 부족)' : pat.pauseCount + '회 · 최대 ' + pat.maxPauseSec + '초'));
+        L.push('조용한 시간 비율: ' + (pat.quietPct == null ? '—' : pat.quietPct + '%'));
+        L.push('화면 숨김·마이크 중단: ' + pat.interruptedCount + '회');
+      }
       if (s.noiseFloorDb != null) L.push('배경 소음: ' + s.noiseFloorDb.toFixed(1) + ' dB');
       L.push('소리 민감도: ' + (s.aggregated && s.sensitivities.length > 1
         ? s.sensitivities.map(function (v) { return SENS_LABEL[v] || '보통'; }).join(' / ')
@@ -2177,11 +2384,21 @@
       sumEmail.addEventListener('input', onSummaryEmailInput);
       sumEmail.addEventListener('change', onSummaryEmailInput);
     }
+    var sumConsent = el('summaryConsent');
+    if (sumConsent) sumConsent.addEventListener('change', onSummaryConsentChange);
+    var sumClear = el('summaryEmailClear');
+    if (sumClear) sumClear.addEventListener('click', clearSummaryEmail);
     var sumWebhook = el('summaryWebhook');
     if (sumWebhook) {
       sumWebhook.addEventListener('input', onSummaryWebhookInput);
       sumWebhook.addEventListener('change', onSummaryWebhookInput);
     }
+    var emailHint = el('emailHintBtn');
+    if (emailHint) emailHint.addEventListener('click', function () {
+      scrollToEl(el('summaryMailRow') || el('settingsSec'));
+      var em = el('summaryEmail');
+      if (em) { try { em.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+    });
     /* 야간 화면을 한 번 탭하면 4초 동안 잠깐 밝게 (중앙 ■ 종료 버튼 탭은 바로 종료) */
     document.addEventListener('click', function (e) {
       if (!dimActive()) return;
@@ -2239,6 +2456,7 @@
       if (!rec) return;
       if (document.visibilityState === 'hidden') {
         rec.hiddenAt = Date.now();
+        noteInterruption(rec);
         persistRecording();
         telemetryHeartbeat(rec);
       } else {

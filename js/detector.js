@@ -8,6 +8,9 @@
        매우 조용한 침실(-77 dB 등)에서 배경 대비 +12 dB가 아직 -65 dBFS밖에 안 되는 오탐을 막는다.
      · 기침 유사: 배경 대비 +15 dB 이상 AND -46 dBFS 이상, 150~600 ms, 영교차율 중간~높음, 1초 쿨다운
      · 큰 소리: 배경 대비 +12 dB 이상 AND -42 dBFS 이상, 800 ms 이상 지속
+     · 코골이 유사(v1 추정): 250 ms~8초 지속, 낮은 영교차율(저주파), 배경 대비 +12 dB·-46 dBFS 이상 → 큰 소리와 별도로 센다
+     · 정적 간격(추정): 코골이 유사가 연속으로 감지된 사이의 연속 조용 구간(>=10초)만 pause 로 센다.
+       조용하거나 코골이 유사가 없으면 '측정 안 됨'(null)으로 남기고, 의료 지표로 해석하지 않는다.
      · 설정의 소리 민감도(낮음 / 보통 / 높음)로 문턱을 ±4 dB 조정 */
 (function (global) {
   'use strict';
@@ -33,17 +36,26 @@
     endAbsDb: -53,            /* 이벤트 유지 최소 음량 (아래로 3 dB 여유) */
     coughPeakAbsDb: -46,      /* 기침 유사로 세려면 순간 음량이 이 이상 */
     loudPeakAbsDb: -42,       /* 큰 소리 구간으로 세려면 순간 음량이 이 이상 */
+    /* 참고용 소리 패턴(v1 추정) — 숫자만, 원본 음성 0 B */
+    snoreZcrMax: 450,         /* 저주파(낮은 영교차율) */
+    snoreMinMs: 250,
+    snoreMaxMs: 8000,
+    snorePeakDb: 12,
+    snorePeakAbsDb: -46,
+    snoreCooldownMs: 1200,
+    pauseMinSec: 10,          /* 코골이 유사 구간 사이 '정적 간격' 최소 10초 */
+    pauseFrameGapMs: 2000,    /* 프레임이 끊긴 구간(화면 숨김 등)은 조용함으로 세지 않음 */
     sensitivity: 'normal'
   };
 
   /* 소리 민감도 프리셋 — 배경 대비 문턱(delta)과 절대 하한(abs)을 함께 ±4 dB 움직인다.
      low(낮음): 오탐을 줄이려고 더 큰 소리만 / high(높음): 작은 기침도 잡도록 더 낮게 */
   var SENSITIVITY = {
-    low:    { startDeltaDb: 15, endDeltaDb: 12, coughPeakDb: 18, loudPeakDb: 15, startAbsDb: -46, endAbsDb: -49, coughPeakAbsDb: -42, loudPeakAbsDb: -38 },
-    normal: { startDeltaDb: 12, endDeltaDb: 9,  coughPeakDb: 15, loudPeakDb: 12, startAbsDb: -50, endAbsDb: -53, coughPeakAbsDb: -46, loudPeakAbsDb: -42 },
-    high:   { startDeltaDb: 9,  endDeltaDb: 6,  coughPeakDb: 12, loudPeakDb: 9,  startAbsDb: -54, endAbsDb: -57, coughPeakAbsDb: -50, loudPeakAbsDb: -46 }
+    low:    { startDeltaDb: 15, endDeltaDb: 12, coughPeakDb: 18, loudPeakDb: 15, startAbsDb: -46, endAbsDb: -49, coughPeakAbsDb: -42, loudPeakAbsDb: -38, snorePeakDb: 15, snorePeakAbsDb: -42 },
+    normal: { startDeltaDb: 12, endDeltaDb: 9,  coughPeakDb: 15, loudPeakDb: 12, startAbsDb: -50, endAbsDb: -53, coughPeakAbsDb: -46, loudPeakAbsDb: -42, snorePeakDb: 12, snorePeakAbsDb: -46 },
+    high:   { startDeltaDb: 9,  endDeltaDb: 6,  coughPeakDb: 12, loudPeakDb: 9,  startAbsDb: -54, endAbsDb: -57, coughPeakAbsDb: -50, loudPeakAbsDb: -46, snorePeakDb: 9, snorePeakAbsDb: -50 }
   };
-  var SENS_KEYS = ['startDeltaDb', 'endDeltaDb', 'coughPeakDb', 'loudPeakDb', 'startAbsDb', 'endAbsDb', 'coughPeakAbsDb', 'loudPeakAbsDb'];
+  var SENS_KEYS = ['startDeltaDb', 'endDeltaDb', 'coughPeakDb', 'loudPeakDb', 'startAbsDb', 'endAbsDb', 'coughPeakAbsDb', 'loudPeakAbsDb', 'snorePeakDb', 'snorePeakAbsDb'];
 
   function setSensitivity(level) {
     var key = Object.prototype.hasOwnProperty.call(SENSITIVITY, level) ? level : 'normal';
@@ -77,7 +89,12 @@
     var calib = [];
     var startAt = startTs;
     var inEvent = false, evStart = 0, evLastLoud = 0, evPeak = 0, evPeakDb = -Infinity, evZsum = 0, evN = 0, belowCount = 0;
-    var lastCoughAt = -Infinity, lastLoudAt = -Infinity;
+    var lastCoughAt = -Infinity, lastLoudAt = -Infinity, lastSnoreAt = -Infinity;
+    /* 참고용 소리 패턴(v1 추정) 누적값 */
+    var snoreLike = 0, snoreMinutes = 0, snoreMinuteSeen = {}, lastSnoreEndTs = null;
+    var pauseCount = 0, maxPauseSec = 0, quietGapSamples = 0;
+    var evGapBeforeMs = null, quietRunStart = null, lastFrameTs = null;
+    var measuredFrames = 0, quietFrames = 0;
 
     function feed(db, zcr, ts) {
       var out = { events: [], db: db, zcr: zcr, floor: floor, phase: phase, delta: null, quiet: false, justCalibrated: false };
@@ -94,6 +111,14 @@
         return out;
       }
 
+      /* 프레임이 2초 넘게 끊긴 구간(탭 숨김·잠금 등)은 '조용함'으로 세지 않는다 */
+      if (lastFrameTs != null && (ts - lastFrameTs) > cfg.pauseFrameGapMs) {
+        quietRunStart = null;
+        lastSnoreEndTs = null;
+        evGapBeforeMs = null;
+      }
+      lastFrameTs = ts;
+
       var delta = db - floor;
 
       /* 첫 5분 보정: 이벤트 중이 아닐 때만. 아래로는 빠르게, 위로는 아주 천천히. */
@@ -109,6 +134,12 @@
       if (!inEvent) {
         /* 상대 상승폭 AND 절대 하한 — 조용한 방에서도 작은 소리(-65 dB 등)는 시작하지 않는다 */
         if (delta >= cfg.startDeltaDb && db >= cfg.startAbsDb) {
+          /* 직전 코골이 유사 이후 계속 조용했다면 그 간격을 잰다(아니면 null) */
+          evGapBeforeMs = null;
+          if (lastSnoreEndTs != null && quietRunStart != null && quietRunStart <= lastSnoreEndTs + cfg.frameMs * 2) {
+            var gapBefore = ts - lastSnoreEndTs;
+            if (gapBefore >= 0 && gapBefore <= 300000) evGapBeforeMs = gapBefore;
+          }
           inEvent = true;
           evStart = ts;
           evLastLoud = ts;
@@ -144,6 +175,22 @@
             lastLoudAt = ts;
             out.events.push({ type: 'loudBurst', peakDelta: round1(evPeak), peakDb: round1(evPeakDb), durationMs: dur, zcr: Math.round(avgZcr) });
           }
+          /* 코골이 유사(v1 추정): 저주파(낮은 영교차율) 지속 소리. 큰 소리와 별개로 셀 수 있다. */
+          if (dur >= cfg.snoreMinMs && dur <= cfg.snoreMaxMs && avgZcr <= cfg.snoreZcrMax && evPeak >= cfg.snorePeakDb && evPeakDb >= cfg.snorePeakAbsDb && (ts - lastSnoreAt) >= cfg.snoreCooldownMs) {
+            lastSnoreAt = ts;
+            snoreLike += 1;
+            var minuteSlot = Math.floor(ts / 60000);
+            if (!snoreMinuteSeen[minuteSlot]) { snoreMinuteSeen[minuteSlot] = true; snoreMinutes += 1; }
+            if (evGapBeforeMs != null) {
+              quietGapSamples += 1;
+              var gapSec = Math.round(evGapBeforeMs / 1000);
+              if (gapSec > maxPauseSec) maxPauseSec = gapSec;
+              if (gapSec >= cfg.pauseMinSec) pauseCount += 1;
+            }
+            lastSnoreEndTs = ts;
+            out.events.push({ type: 'snoreLike', peakDelta: round1(evPeak), peakDb: round1(evPeakDb), durationMs: dur, zcr: Math.round(avgZcr) });
+          }
+          evGapBeforeMs = null;
         }
       }
 
@@ -152,13 +199,28 @@
       out.delta = delta;
       /* 조용한 시간: 배경 대비 작거나, 절대 음량이 이벤트 시작 하한보다 작은 프레임 */
       out.quiet = delta <= cfg.quietDeltaDb || db < cfg.startAbsDb;
+      if (out.quiet) { if (quietRunStart == null) quietRunStart = ts; }
+      else quietRunStart = null;
+      measuredFrames += 1;
+      if (out.quiet) quietFrames += 1;
       return out;
     }
 
     return {
       feed: feed,
       config: cfg,
-      getState: function () { return { floor: floor, phase: phase }; }
+      getState: function () {
+        return {
+          floor: floor, phase: phase,
+          pattern: {
+            snoreLike: snoreLike, snoreMinutes: snoreMinutes,
+            pauseCount: pauseCount, maxPauseSec: maxPauseSec,
+            pauseMeasurable: quietGapSamples > 0,
+            quietFrames: quietFrames, measuredFrames: measuredFrames,
+            quietRatio: measuredFrames ? Math.round(quietFrames / measuredFrames * 100) : null
+          }
+        };
+      }
     };
   }
 
@@ -257,7 +319,9 @@
     var h = createHeuristic(now0, CFG);
     var stats = {
       coughLike: 0, loudBurst: 0, db: null, zcr: 0, floor: null, delta: null,
-      phase: 'calibrating', quiet: false, audioState: ctx.state, elapsedMs: 0, sampleRate: ctx.sampleRate
+      phase: 'calibrating', quiet: false, audioState: ctx.state, elapsedMs: 0, sampleRate: ctx.sampleRate,
+      snoreLike: 0, snoreMinutes: 0, pauseCount: 0, maxPauseSec: 0, pauseMeasurable: false,
+      quietRatio: null, quietFrames: 0, measuredFrames: 0
     };
     var timer = null;
     var lastAudioState = ctx.state;
@@ -316,6 +380,17 @@
         stats.delta = res.delta;
         stats.phase = res.phase;
         stats.quiet = !!res.quiet;
+        var pat = h.getState().pattern;
+        if (pat) {
+          stats.snoreLike = pat.snoreLike;
+          stats.snoreMinutes = pat.snoreMinutes;
+          stats.pauseCount = pat.pauseCount;
+          stats.maxPauseSec = pat.maxPauseSec;
+          stats.pauseMeasurable = pat.pauseMeasurable;
+          stats.quietRatio = pat.quietRatio;
+          stats.quietFrames = pat.quietFrames;
+          stats.measuredFrames = pat.measuredFrames;
+        }
         if (res.events.length) {
           res.events.forEach(function (ev) {
             if (ev.type === 'coughLike') stats.coughLike += 1;

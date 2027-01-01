@@ -8,8 +8,9 @@
   var SUPABASE_URL = 'https://zynrvdbrcwybubgbihsd.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_GFZKpVGdAFb55eVT95yGLw_vd4NU-C8';
   var ENDPOINT = SUPABASE_URL + '/rest/v1/bamsum_sessions';
-  var APP_VERSION = 'web-20270101a';
+  var APP_VERSION = 'web-20270101b';
   var HEARTBEAT_MS = 300000; /* 5분 */
+  var HEARTBEAT_DEBOUNCE_MS = 2000; /* 탭 숨김+pagehide 동시 발생 시 heartbeat 중복 행 방지 */
 
   function platform() {
     var ua = '';
@@ -65,7 +66,7 @@
   var P = platform();
 
   function newSession(startAt) {
-    return { key: uuid(), startedAt: typeof startAt === 'number' ? startAt : Date.now() };
+    return { key: uuid(), startedAt: typeof startAt === 'number' ? startAt : Date.now(), lastHeartbeatAt: 0 };
   }
 
   /* 서버 CHECK 제약과 같은 범위로 숫자를 다듬는다 — 이상한 값이면 null 로 보내 제약에 걸리지 않게. */
@@ -86,6 +87,13 @@
     if (info.loudCount != null) { var l = clampInt(info.loudCount, 0, 100000); if (l != null) body.loud_count = l; }
     if (info.bgDb != null) { var g = roundDb(info.bgDb); if (g != null) body.bg_db = g; }
     if (info.peakDb != null) { var k = roundDb(info.peakDb); if (k != null) body.peak_db = k; }
+    /* 참고용 소리 패턴(숫자만 · 의료 지표 아님) */
+    if (info.snoreCount != null) { var sn = clampInt(info.snoreCount, 0, 100000); if (sn != null) body.snore_count = sn; }
+    if (info.snoreMinutes != null) { var sm = clampInt(info.snoreMinutes, 0, 1440); if (sm != null) body.snore_minutes = sm; }
+    if (info.pauseCount != null) { var pc = clampInt(info.pauseCount, 0, 10000); if (pc != null) body.pause_count = pc; }
+    if (info.maxPauseSec != null) { var mp = clampInt(info.maxPauseSec, 0, 86400); if (mp != null) body.max_pause_sec = mp; }
+    if (info.quietPct != null) { var qr = clampInt(info.quietPct, 0, 100); if (qr != null) body.quiet_ratio = qr; }
+    if (info.interruptedCount != null) { var ic = clampInt(info.interruptedCount, 0, 1000); if (ic != null) body.interrupted_count = ic; }
     return body;
   }
 
@@ -114,11 +122,21 @@
     endpoint: ENDPOINT,
     appVersion: APP_VERSION,
     heartbeatMs: HEARTBEAT_MS,
+    heartbeatDebounceMs: HEARTBEAT_DEBOUNCE_MS,
     platform: platform,
     newSession: newSession,
     buildBody: buildBody,
     start: function (sess, info) { return send(sess, 'start', info || {}); },
-    heartbeat: function (sess, info) { return send(sess, 'heartbeat', info || {}); },
+    heartbeat: function (sess, info) {
+      /* visibilitychange(hidden) 와 pagehide 가 거의 동시에 불러도 2초 안에는 한 번만 보낸다 */
+      try {
+        if (!sess || !sess.key) return false;
+        var now = Date.now();
+        if (sess.lastHeartbeatAt && (now - sess.lastHeartbeatAt) < HEARTBEAT_DEBOUNCE_MS) return false;
+        sess.lastHeartbeatAt = now;
+      } catch (e) { return false; }
+      return send(sess, 'heartbeat', info || {});
+    },
     stop: function (sess, info) { return send(sess, 'stop', info || {}); },
     interrupt: function (sess, info) { return send(sess, 'interrupt', info || {}); }
   };
