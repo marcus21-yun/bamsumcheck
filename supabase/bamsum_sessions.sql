@@ -68,3 +68,8 @@ comment on column public.bamsum_sessions.quiet_ratio is '측정 프레임 중 �
 comment on column public.bamsum_sessions.interrupted_count is '측정 중 화면 숨김·오디오 중단 횟수';
 
 notify pgrst, 'reload schema';
+
+-- Optional stop-event metadata. Omitted fields default to NULL.
+alter table public.bamsum_sessions
+  add column if not exists condition_tag text
+  check (condition_tag in ('평소', '감기·기침', '피곤', '음주'));

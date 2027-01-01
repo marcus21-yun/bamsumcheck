@@ -20,9 +20,9 @@ os.environ["LD_LIBRARY_PATH"] = (
 )
 from playwright.sync_api import sync_playwright
 
-ROOT = Path("/workspace/work/bamsumcheck-web-v2")
+ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "shots"
-EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
+EXE = os.environ.get("BAM_CHROME")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
 FILES = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js", "manifest.webmanifest"]
 TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
@@ -58,7 +58,7 @@ for rel in FILES:
     check("MediaRecorder" not in t, f"MediaRecorder 0: {rel}")
     check(not re.search(r"(?:src|href)\s*=\s*[\"']https?://", t), f"external src/href 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
-check('?v=20270101e' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20270101e")
+check('?v=20270101f' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20270101f")
 for rel in FILES:
     t = (ROOT / rel).read_text(encoding="utf-8")
     mails = [m for m in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", t) if m != "example@gmail.com"]
@@ -130,7 +130,7 @@ with sync_playwright() as p:
     check(cb["x"] > bb["x"] + bb["width"] and abs(cb["y"] + cb["height"]/2 - (bb["y"] + bb["height"]/2)) < 3, "상단 좌측 제목 · 우측 칩 한 줄")
     check(page.locator("#stageSub").bounding_box()["y"] > vp["height"], "캡션/안내는 첫 화면 아래(하단 정보 영역)")
     vis_in_stage = page.evaluate("() => Array.from(document.querySelectorAll('.hero.stage > *')).filter(e => e.offsetParent !== null && !e.classList.contains('sr-only') && !e.hidden).map(e => e.id || e.className)")
-    check(vis_in_stage == ["ring", "scopeBar"], f"중앙 영역 눈에 보이는 요소는 원형+카운터 자리표시 2개(단일 고정 뼈대): {vis_in_stage}")
+    check(vis_in_stage == ["prep", "ring", "scopeBar"], f"중앙 영역 눈에 보이는 요소는 준비·원형·카운터 3개(단일 고정 뼈대): {vis_in_stage}")
     check(page.locator(".hero.stage .sleep-btn").count() == 1, "홈 첫 화면 버튼 하나만")
     sw = page.evaluate("() => ({dw: document.documentElement.scrollWidth, iw: window.innerWidth})")
     check(sw["dw"] <= sw["iw"], "홈 가로 넘침 0")

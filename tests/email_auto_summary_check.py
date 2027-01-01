@@ -26,10 +26,10 @@ os.environ["LD_LIBRARY_PATH"] = (
 )
 from playwright.sync_api import sync_playwright
 
-ROOT = Path("/workspace/work/bamsumcheck-web-v2")
+ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "shots"
 OUT.mkdir(parents=True, exist_ok=True)
-EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
+EXE = os.environ.get("BAM_CHROME")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
 FILES = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js"]
 TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
@@ -92,7 +92,7 @@ CODEGS_HARNESS = r"""
   const MailApp = { sendEmail: (o) => sent.push(o) };
   eval(code);
   const call = (obj) => JSON.parse(doPost({ postData: { contents: typeof obj === 'string' ? obj : JSON.stringify(obj) } }).s);
-  const good = { v: 1, to: 'night-test@example.org', consent: true, summary: { date: '2027-01-01', measured: true, startMin: 1380, endMin: 375, durationMin: 426, cough: 3, loud: 1, bgDb: -58.2, sensitivity: 'normal', sessions: 2, snore: 42, snoreMin: 18, pause: 2, maxPauseSec: 14, quietPct: 87, interrupted: 1 } };
+  const good = { v: 1, to: 'night-test@example.org', consent: true, summary: { date: '2027-01-01', measured: true, startMin: 1380, endMin: 375, durationMin: 426, cough: 3, coughDelta: -2, loud: 1, bgDb: -58.2, sensitivity: 'normal', sessions: 2, snore: 42, snoreMin: 18, pause: 2, maxPauseSec: 14, quietPct: 87, interrupted: 1 } };
   const out = {};
   out.ok = call(good); out.first = sent[0];
   out.rate = call(good);
@@ -193,6 +193,7 @@ with sync_playwright() as p:
     check(cg["big"].get("error") == "payload_size", f"Code.gs 2KB 초과 거부: {cg['big']}")
     inj = cg["injectedMail"]
     check(inj["subject"] == "[밤숨체크] 오늘 아침 수면 소리 요약" and "HACKED" not in inj["subject"] and "<script>" not in inj["body"] and "SECRET_MEMO" not in inj["body"] and "<img" not in inj["body"], "Code.gs 요청의 제목·본문·메모 주입 무시")
+    check("직전 밤 대비 기침 유사: -2회" in inj["body"], "직전 밤 차이 1줄")
     pn = cg["pauseNullMail"]
     check("측정 안 됨(코골이 유사 감지 부족)" in pn["body"] and "코골이 유사(저주파 지속 소리 추정): —" in pn["body"], "Code.gs pause 측정 불가 → '측정 안 됨'으로 정직 표기")
     check(cg["totalSent"] == 90 and cg["capHit"] and cg["capHit"].get("error") == "daily_cap", f"Code.gs 하루 상한 90통 후 daily_cap: sent={cg['totalSent']} cap={cg['capHit']}")

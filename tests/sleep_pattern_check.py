@@ -30,10 +30,10 @@ os.environ["LD_LIBRARY_PATH"] = (
 )
 from playwright.sync_api import sync_playwright
 
-ROOT = Path("/workspace/work/bamsumcheck-web-v2")
+ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "shots"
 OUT.mkdir(parents=True, exist_ok=True)
-EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
+EXE = os.environ.get("BAM_CHROME")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
 FILES = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js"]
 TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
@@ -68,7 +68,7 @@ tele = (ROOT / "js/telemetry.js").read_text(encoding="utf-8")
 for k in ["snore_count", "snore_minutes", "pause_count", "max_pause_sec", "quiet_ratio", "interrupted_count"]:
     check(k in tele, f"telemetry.js: {k} 전송")
 check("clampInt(info.quietPct, 0, 100)" in tele and "clampInt(info.interruptedCount, 0, 1000)" in tele, "telemetry.js: quiet 0..100·중단 횟수 범위")
-check("APP_VERSION = 'web-20270101e'" in tele, "telemetry.js: 버전 web-20270101e")
+check("APP_VERSION = 'web-20270101f'" in tele, "telemetry.js: 버전 web-20270101f")
 
 det = (ROOT / "js/detector.js").read_text(encoding="utf-8")
 check("type: 'snoreLike'" in det and "snoreZcrMax" in det and "pauseFrameGapMs" in det, "detector.js: 코골이 유사·정적 간격 추정 규칙")

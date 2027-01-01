@@ -245,7 +245,7 @@
       setCoughCalMsg('마이크를 준비하고 있어요…');
       if (sub) sub.textContent = '권한 팝업이 뜨면 [허용]을 눌러 주세요.';
     } else if (phase === 'floor') {
-      setCoughCalMsg('잠깐 조용히 — 방 소음을 재는 중 (2초)');
+      setCoughCalMsg('잠깐 조용히 — 방 소음을 재는 중 (' + el('floorTime').value + '초)');
       if (sub) sub.textContent = '특별히 아무것도 하지 마세요.';
     } else if (phase === 'listen') {
       setCoughCalMsg('평소처럼 기침 1번(또는 ‘콜록’) 해 주세요');
@@ -292,7 +292,7 @@
     }, ms);
   }
 
-  /* 2초 방 소음 + 최대 6초 듣기 → 숫자 3개만 저장 (원본 음성은 어디에도 남기지 않음) */
+  /* 2초 또는 5초 방 소음 + 최대 6초 듣기 → 숫자 3개만 저장 (원본 음성은 어디에도 남기지 않음) */
   function openCoughCal() {
     if (rec || (A.isRunning && A.isRunning())) { showToast('측정 중에는 내 기침 맞춤을 할 수 없어요.'); return; }
     if (coughCal) return;
@@ -307,10 +307,21 @@
     updateCoughCalUi();
     /* iOS Safari 권한 팝업을 기다리는 시간은 PR #8과 같은 25초 — 짧은 워치독으로 끊지 않는다 */
     armCoughWatchdog(c, MIC_WAIT_TIMEOUT_MS);
+    el('floorBadge').hidden = true;
+    setText(el('calStepFloor'), el('floorTime').value + '초 방 소음');
     A.measureCough({
+      floorSeconds: Number(el('floorTime').value),
       isStale: function () { return !coughCal || coughCal.id !== id; },
-      onPhase: function () {
+      onPhase: function (step) {
         if (!coughCal || coughCal.id !== id) return;
+        if (step.phase === 'floor') {
+          armCoughWatchdog(c, 9000);
+          renderCoughCalState('floor');
+          return;
+        }
+        var db = step.floorDb;
+        el('floorBadge').hidden = false;
+        setText(el('floorBadge'), db.toFixed(1) + ' dBFS · ' + (db < -60 ? '아주 조용' : db < -40 ? '보통' : '시끄러움'));
         coughCal.phase = 'listen';
         armCoughWatchdog(c, 9000); /* 6초 듣기 + 여유 */
         renderCoughCalState('listen');
@@ -373,6 +384,7 @@
   }
 
   function renderBattery() {
+    renderChecks();
     var gauge = el('batteryGauge');
     if (!gauge) return;
     var fill = el('battFill'), bolt = el('battBolt'), pct = el('battPct'), eta = el('battEta'), eta2 = el('battEta2');
@@ -474,6 +486,7 @@
 
   function setDimMode(on) {
     dimModeOn = !!on;
+    renderChecks();
     try { global.localStorage.setItem(DIM_KEY, dimModeOn ? '1' : '0'); } catch (e) { /* noop */ }
     updateDimUi();
     if (rec) applyBedsideDim();
@@ -599,6 +612,7 @@
   }
 
   function updateSummaryMailNotes() {
+    renderChecks();
     var emNote = el('summaryEmailNote'), whNote = el('summaryWebhookNote');
     var em = savedSummaryEmail();
     var consent = savedSummaryConsent();
@@ -757,6 +771,10 @@
       if (pat.maxPauseSec != null) summary.maxPauseSec = Math.max(0, Math.min(86400, pat.maxPauseSec));
       if (pat.quietPct != null) summary.quietPct = Math.max(0, Math.min(100, pat.quietPct));
       summary.interrupted = Math.max(0, Math.min(1000, pat.interruptedCount));
+    }
+    var prev = (state.week || []).find(function (r) { return r.date === S.addDays(v.nightDate, -1); });
+    if (!noRec && prev && prev.values[0] != null && b.length) {
+      summary.coughDelta = summary.cough - prev.values[0];
     }
     payload.summary = summary;
     return payload;
@@ -921,7 +939,7 @@
       }
     });
     if (recovered.length) {
-      S.prune(state);
+      refreshWeek();
       S.save(state);
     }
     return recovered;
@@ -1253,7 +1271,98 @@
     sheet.innerHTML = out;
   }
 
+  var FEEDBACK_FORM_URL = '';
+  var condition = null;
+  var metrics = ['기침 유사', '코골이 유사', '정적 최장 간격', '조용한 비율', '중단 횟수'];
+  var units = ['회', '회', '초', '%', '회'];
+
+  function renderChecks() {
+    var flags = [battery.supported ? battery.charging : null, dimModeOn,
+      savedSummaryConsent() && validSummaryEmail(savedSummaryEmail())];
+    el('checkDots').innerHTML = ['충전', '초저조도', '이메일 요약'].map(function (label, i) {
+      var desc = flags[i] == null ? '확인 불가' : flags[i] ? '켜짐' : '꺼짐';
+      return '<span title="' + desc + '"><b aria-hidden="true">' + (flags[i] ? '●' : '○') +
+        '</b> ' + label + '<span class="sr-only">' + desc + '</span></span>';
+    }).join('');
+  }
+
+  function selectCondition(value) {
+    condition = value;
+    el('conditions').querySelectorAll('button').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', String(btn.textContent === value));
+    });
+  }
+
+  function finished(s) {
+    return S.isRealMicSession(s) && s.interruptReason !== 'MANUAL_TEST' &&
+      s.status === 'COMPLETED' && S.sessionDurationMs(s) > 0;
+  }
+
+  // Keep only five numbers per night beyond the three-day detail window.
+  function refreshWeek() {
+    var today = S.currentNightDate(), cutoff = S.addDays(today, -7);
+    var rows = new Map(), dates = new Set(state.betaDates || []);
+    (state.week || []).forEach(function (row) {
+      if (row.date >= cutoff && row.date <= today) rows.set(row.date, row);
+    });
+    state.night_sessions.filter(finished).forEach(function (s) {
+      if (s.nightDate <= today) dates.add(s.nightDate);
+    });
+    Array.from(dates).forEach(function (date) {
+      if (date < cutoff || date > today) return;
+      var v = S.nightViewFor(state, date);
+      if (!v || !v.aggregated || !v.nightSessions.some(finished)) return;
+      var pat = viewPattern(v);
+      rows.set(date, { date: date, values: [
+        v.nightBuckets.length ? S.viewTotals(state, v).cough : null,
+        pat && pat.snoreCount, pat && pat.maxPauseSec, pat && pat.quietPct, pat && pat.interruptedCount
+      ] });
+    });
+    state.week = Array.from(rows.values()).sort(function (a, b) { return a.date.localeCompare(b.date); });
+    state.betaDates = Array.from(dates).sort().slice(0, 3);
+    S.prune(state);
+  }
+
+  function drawProgress() {
+    var n = (state.betaDates || []).length;
+    document.querySelectorAll('.challenge').forEach(function (node) {
+      node.innerHTML = '<label>베타 3밤 챌린지 (' + n + '/3밤)<progress value="' + n + '" max="3"></progress></label>';
+    });
+  }
+
+  function showNightReport(s, completed) {
+    var panel = el('nightReport');
+    panel.hidden = true;
+    var current = (state.week || []).find(function (r) { return r.date === s.nightDate; });
+    if (!finished(s) || !current) return;
+    var prior = state.week.filter(function (r) {
+      return r.date < s.nightDate && r.date >= S.addDays(s.nightDate, -7);
+    });
+    var n = prior.length + 1;
+    var note = n < 3 ? '아직 데이터 모으는 중 (' + n + '/7밤)' : '이전 7일 중 ' + prior.length + '밤 기록 기준';
+    panel.innerHTML = '<h3>어젯밤 vs 최근 7일 평균</h3><p>' + note +
+      (s.condition ? ' · ' + esc(s.condition) : '') + '</p>' +
+      '<table><thead><tr><th>야간 소리 패턴</th><th>어젯밤</th><th>7일 평균</th></tr></thead><tbody>' +
+      metrics.map(function (label, i) {
+        var vals = prior.map(function (r) { return r.values[i]; }).filter(Number.isFinite);
+        var avg = n >= 3 && vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : null;
+        function fmt(x) { return Number.isFinite(x) ? Math.round(x * 10) / 10 + units[i] : '—'; }
+        return '<tr><th>' + label + '</th><td>' + fmt(current.values[i]) + '</td><td>' + fmt(avg) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    if (completed) {
+      var link = document.createElement(FEEDBACK_FORM_URL ? 'a' : 'button');
+      link.id = 'feedbackCTA';
+      link.textContent = '3밤 완주 감사해요! 후기 남기기';
+      if (FEEDBACK_FORM_URL) link.href = FEEDBACK_FORM_URL;
+      else link.onclick = function () { el('replyNote').hidden = false; };
+      panel.appendChild(link);
+      panel.insertAdjacentHTML('beforeend', '<p id="replyNote" hidden>후기 폼은 준비 중이에요. 받은 아침 요약 메일에 답장해 주세요.</p>');
+    }
+    panel.hidden = false;
+  }
+
   function renderAll() {
+    drawProgress();
     renderDayStrip();
     renderResult();
     renderMorning();
@@ -1268,7 +1377,7 @@
       if (!ok) return;
     }
     state = S.fillDemo(state, Date.now());
-    S.prune(state);
+    refreshWeek();
     S.save(state);
     viewNight = S.currentNightDate();
     renderAll();
@@ -1281,6 +1390,7 @@
     if (has && !global.confirm('이 기기의 밤 기록·아침 체크를 모두 지울까요? 되돌릴 수 없어요.')) return;
     S.clearAll();
     state = S.emptyState();
+    refreshWeek();
     viewNight = S.currentNightDate();
     var bn = el('betaNote'); if (bn) bn.value = '';
     var cf = el('copyFallback'); if (cf) { cf.hidden = true; cf.value = ''; }
@@ -1301,7 +1411,7 @@
       id: id, nightDate: nd, startAt: now, endAt: now, durationMin: 0,
       status: 'COMPLETED', noiseFloorDb: null, interruptReason: reason || 'MANUAL', mode: 'MIC'
     });
-    S.prune(state);
+    refreshWeek();
     S.save(state);
     viewNight = nd;
     renderAll();
@@ -1407,7 +1517,7 @@
       clearInterval(r.telemetryTimer);
       r.telemetryTimer = null;
       if (kind === 'interrupt') T.interrupt(r.telemetry, telemetryInfo(r, endAt));
-      else T.stop(r.telemetry, telemetryInfo(r, endAt));
+      else T.stop(r.telemetry, Object.assign(telemetryInfo(r, endAt), { condition: r.session.condition }));
     } catch (e) { /* noop */ }
   }
 
@@ -1658,6 +1768,8 @@
       pattern: { snoreCount: 0, snoreMinutes: 0, pauseCount: null, maxPauseSec: null, quietPct: null, quietFrames: 0, totalFrames: 0, interruptedCount: 0 }
     };
     state.night_sessions.push(session);
+    session.condition = condition;
+    selectCondition(null);
     var b0 = { sessionId: id, bucketIndex: 0, coughLikeCount: 0, loudBurstCount: 0, quietRatio: 0 };
     state.event_buckets_10m.push(b0);
 
@@ -1998,7 +2110,7 @@
     state.event_buckets_10m = state.event_buckets_10m
       .filter(function (b) { return String(b.sessionId) !== String(s.id); })
       .concat(r.buckets || []);
-    S.prune(state);
+    refreshWeek();
     S.save(state);
     telemetryEnd(r, ts, 'interrupt');
 
@@ -2105,12 +2217,13 @@
     } catch (e) { /* noop */ }
   }
 
-  function showBriefing(s) {
+  function showBriefing(s, completed) {
+    showNightReport(s, completed);
     lastBriefText = buildBriefingText(s);
     var tx = el('briefText');
     if (tx) tx.textContent = lastBriefText;
     var box = el('briefBox');
-    if (box) box.hidden = false;
+    if (box) { box.hidden = false; box.scrollTop = 0; }
     updateBriefMail(s);
     autoSendSummary(s);
     speakBrief(lastBriefText);
@@ -2208,14 +2321,15 @@
     state.event_buckets_10m = state.event_buckets_10m
       .filter(function (b) { return String(b.sessionId) !== String(s.id); })
       .concat(r.buckets || []);
-    S.prune(state);
+    var wasTwo = state.betaDates.length === 2;
+    refreshWeek();
     S.save(state);
     telemetryEnd(r, endAt, 'stop');
 
     closeBedside();
     viewNight = s.nightDate;
     renderAll();
-    showBriefing(s);
+    showBriefing(s, wasTwo && state.betaDates.length === 3);
     scrollToEl(el('morning'));
   }
 
@@ -2761,6 +2875,8 @@
     var autoStart = wantsOneClickStart();
     state = S.load();
     var recovered = recoverInterrupted();
+    refreshWeek();
+    S.save(state);
     viewNight = S.currentNightDate();
     if (!S.latestSessionFor(state, viewNight)) {
       var latest = S.latestSession(state);
@@ -2777,6 +2893,9 @@
     buildRingTicks();
     updateTargetUi();
     bindStaticEvents();
+    el('conditions').addEventListener('click', function (e) {
+      if (e.target.tagName === 'BUTTON') selectCondition(condition === e.target.textContent ? null : e.target.textContent);
+    });
     renderAll();
     resetScopeIdle();
     updateStartButtonState();

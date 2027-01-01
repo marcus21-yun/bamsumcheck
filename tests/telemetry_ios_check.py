@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """밤숨체크 PR #8 검증 — 익명 수치 텔레메트리(Supabase INSERT 전용) + 아이폰 Safari 버그 3건
 
-- 정적: 공개(publishable) 키만 사용 · service_role/원본 UA 없음 · 허용된 숫자/enum 필드만 · 캐시버전 20270101e
+- 정적: 공개(publishable) 키만 사용 · service_role/원본 UA 없음 · 허용된 숫자/enum 필드만 · 캐시버전 20270101f
 - 텔레메트리: 실제 마이크 시작→start, 화면 숨김(pagehide)→heartbeat, 종료→stop, 중단→interrupt (같은 session_key)
   · payload 키·타입·범위가 Supabase CHECK 제약 안 (원본 음성·이름·이메일·전화번호 없음)
   · 테스트 모드(MANUAL)는 전송 0
@@ -30,10 +30,10 @@ os.environ["LD_LIBRARY_PATH"] = (
 )
 from playwright.sync_api import sync_playwright
 
-ROOT = Path("/workspace/work/bamsumcheck-web-v2")
+ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "shots"
 OUT.mkdir(parents=True, exist_ok=True)
-EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
+EXE = os.environ.get("BAM_CHROME")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
 FILES = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js", "manifest.webmanifest"]
 TELEMETRY_URL = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
@@ -76,7 +76,7 @@ check("heartbeat" in tele and "keepalive" in tele, "heartbeat · keepalive 지�
 check("HEARTBEAT_DEBOUNCE_MS = 2000" in tele and "lastHeartbeatAt" in tele, "heartbeat 2초 디바운스 상수·상태")
 
 html = (ROOT / "index.html").read_text(encoding="utf-8")
-for asset in ["css/app.css?v=20270101e", "js/store.js?v=20270101e", "js/telemetry.js?v=20270101e", "js/detector.js?v=20270101e", "js/app.js?v=20270101e"]:
+for asset in ["css/app.css?v=20270101f", "js/store.js?v=20270101f", "js/telemetry.js?v=20270101f", "js/detector.js?v=20270101f", "js/app.js?v=20270101f"]:
     check(asset in html, f"cache-bust {asset}")
 check("음성 녹음·전송 없음 · 익명 수치만 기록" in html, "헤더/푸터 미시카피: 음성 녹음·전송 없음 · 익명 수치만 기록")
 check("서버 전송 0 B" not in html and "서버 전송 0 B" not in (ROOT / "js/app.js").read_text(encoding="utf-8"), "거짓이 된 '서버 전송 0 B' 문구 0")

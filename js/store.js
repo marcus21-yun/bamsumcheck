@@ -59,6 +59,13 @@
         return x && typeof x === 'object' && x.sessionId != null;
       });
     }
+    s.week = Array.isArray(raw.week) ? raw.week.filter(function (row) {
+      return row && /^\d{4}-\d{2}-\d{2}$/.test(row.date) && Array.isArray(row.values) &&
+        row.values.length === 5 && row.values.every(function (n) { return n === null || isFiniteNum(n); });
+    }).slice(-8) : [];
+    s.betaDates = Array.isArray(raw.betaDates) ? raw.betaDates.filter(function (d) {
+      return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+    }).slice(0, 3) : [];
     s.seq = typeof raw.seq === 'number' && isFinite(raw.seq) ? raw.seq : 0;
     s.night_sessions.forEach(function (x) {
       if (typeof x.id === 'number' && x.id > s.seq) s.seq = x.id;
