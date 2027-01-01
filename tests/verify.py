@@ -598,7 +598,7 @@ def run():
         check(abs(d["ovOpacity"] - 0.65) < 0.03, f"최저 딤 오버레이 opacity 0.65: {d['ovOpacity']}")
         check(d["ovPE"] == "none", "딤 오버레이는 클릭을 막지 않음(pointer-events:none)")
         check(d["elapsedColor"] not in ("rgb(255, 255, 255)", "rgb(143, 166, 191)"), f"경과 시간 글자 저조도 톤: {d['elapsedColor']}")
-        check(d["arcStroke"] == "rgb(53, 110, 99)", f"링 색 저조도 톤(#356E63): {d['arcStroke']}")
+        check(d["arcStroke"] == "rgb(46, 90, 158)", f"링 색 저조도 톤(#2E5A9E 문라이트 네이비): {d['arcStroke']}")
         check((not d["indHidden"]) and "초저조도 켜짐" in d["indText"] and "화면 탭 시 잠깐 밝게" in d["indText"], f"초저조도 표시 문구: {d['indText']!r}")
         check(not rects_intersect(d["gauge"], d["ring"]), f"390x844: 왼쪽 배터리 바 ↔ 중앙 원형 링 겹침 0")
         pageE.screenshot(path=str(OUT / "local-dim-bedside.png"))

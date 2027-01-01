@@ -68,7 +68,7 @@ tele = (ROOT / "js/telemetry.js").read_text(encoding="utf-8")
 for k in ["snore_count", "snore_minutes", "pause_count", "max_pause_sec", "quiet_ratio", "interrupted_count"]:
     check(k in tele, f"telemetry.js: {k} 전송")
 check("clampInt(info.quietPct, 0, 100)" in tele and "clampInt(info.interruptedCount, 0, 1000)" in tele, "telemetry.js: quiet 0..100·중단 횟수 범위")
-check("APP_VERSION = 'web-20270101d'" in tele, "telemetry.js: 버전 web-20270101d")
+check("APP_VERSION = 'web-20270101e'" in tele, "telemetry.js: 버전 web-20270101e")
 
 det = (ROOT / "js/detector.js").read_text(encoding="utf-8")
 check("type: 'snoreLike'" in det and "snoreZcrMax" in det and "pauseFrameGapMs" in det, "detector.js: 코골이 유사·정적 간격 추정 규칙")
