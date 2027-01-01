@@ -24,7 +24,12 @@ ROOT = Path("/workspace/work/bamsumcheck-web-v2")
 OUT = ROOT / "shots"
 EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
-FILES = ["index.html", "css/app.css", "js/store.js", "js/detector.js", "js/app.js", "manifest.webmanifest"]
+FILES = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js", "manifest.webmanifest"]
+TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
+
+
+def unexpected_external(url):
+    return not (url.startswith(base) or url.startswith("data:") or url.startswith(TELEMETRY_BASE))
 
 report = {"errors": [], "checks": {}}
 def rec_on(page):
@@ -53,7 +58,7 @@ for rel in FILES:
     check("MediaRecorder" not in t, f"MediaRecorder 0: {rel}")
     check(not re.search(r"(?:src|href)\s*=\s*[\"']https?://", t), f"external src/href 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
-check('?v=20261231f' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20261231f")
+check('?v=20270101a' in (ROOT / "index.html").read_text(encoding="utf-8"), "cache-bust ?v=20270101a")
 for rel in FILES:
     t = (ROOT / rel).read_text(encoding="utf-8")
     mails = [m for m in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", t) if m != "example@gmail.com"]
@@ -75,11 +80,18 @@ def new_ctx(b, init_script=None, perms=None):
     if perms: ctx.grant_permissions(perms, origin=base)
     if init_script: ctx.add_init_script(init_script)
     page = ctx.new_page()
-    bucket = {"console": [], "pageerror": [], "requests": []}
+    bucket = {"console": [], "pageerror": [], "requests": [], "telemetry": []}
     page.on("console", lambda m: bucket["console"].append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: bucket["pageerror"].append(str(e)))
     page.on("request", lambda r: bucket["requests"].append(r.url))
     ctx.on("page", lambda p: bucket["console"].append("unexpected page"))
+
+    def _telemetry_stub(route):
+        req = route.request
+        bucket["telemetry"].append({"url": req.url, "method": req.method, "post": req.post_data, "apikey": req.headers.get("apikey", "")})
+        route.fulfill(status=201, content_type="application/json", body="")
+
+    ctx.route("https://zynrvdbrcwybubgbihsd.supabase.co/**", _telemetry_stub)
     return ctx, page, bucket
 
 def in_vp(box, vp, tol=1.0):
@@ -113,7 +125,7 @@ with sync_playwright() as p:
     check(page.locator("#bsRingDots circle").count() == 0, "홈 idle 점 표시 없음")
     check(page.locator("#homeRingArc").get_attribute("stroke-dashoffset") == "0", "홈 idle 링 꽉 찬 상태")
     chip = page.locator(".session-chip")
-    check(chip.is_visible() and "기기 전용" in chip.inner_text() and chip.get_attribute("href") == "#infoSec", "상단 계정 칩: 기기 전용 · 로그인 없음 → #infoSec")
+    check(chip.is_visible() and "익명 수치만 기록" in chip.inner_text() and chip.get_attribute("href") == "#infoSec", "상단 칩: 음성 녹음·전송 없음 · 익명 수치만 기록 → #infoSec")
     cb = chip.bounding_box(); bb = page.locator(".topbar .brand").bounding_box()
     check(cb["x"] > bb["x"] + bb["width"] and abs(cb["y"] + cb["height"]/2 - (bb["y"] + bb["height"]/2)) < 3, "상단 좌측 제목 · 우측 칩 한 줄")
     check(page.locator("#stageSub").bounding_box()["y"] > vp["height"], "캡션/안내는 첫 화면 아래(하단 정보 영역)")
@@ -183,8 +195,8 @@ with sync_playwright() as p:
 
     txt = page.inner_text("body")
     check(not {w: txt.count(w) for w in FORBIDDEN if txt.count(w)}, "홈 렌더 텍스트 금지어 0")
-    ext = [u for u in errs["requests"] if not u.startswith(base) and not u.startswith("data:")]
-    check(not ext, f"홈 외부 요청 0 ({ext[:3]})")
+    ext = [u for u in errs["requests"] if unexpected_external(u)]
+    check(not ext, f"홈 예상 밖 외부 요청 0 ({ext[:3]})")
     check(not errs["console"] and not errs["pageerror"], f"홈 콘솔 오류 0 {errs['console'][:2]} {errs['pageerror'][:2]}")
     ctx.close()
 
@@ -255,26 +267,32 @@ with sync_playwright() as p:
     check(rec_on(page), "설정 탭 테스트 모드 버튼도 동작")
     page.click("#stopBtn"); page.wait_for_timeout(400)
     page.click("#briefCloseBtn")
-    ext = [u for u in errs["requests"] if not u.startswith(base) and not u.startswith("data:")]
+    ext = [u for u in errs["requests"] if unexpected_external(u)]
     check(not errs["console"] and not errs["pageerror"], f"테스트 모드 콘솔 오류 0 {errs['console'][:2]} {errs['pageerror'][:2]}")
-    check(not ext, "테스트 모드 외부 요청 0")
+    check(not ext, "테스트 모드 예상 밖 외부 요청 0")
+    check(not errs["telemetry"], f"테스트 모드(마이크 없음)는 익명 수치도 보내지 않음: {errs['telemetry'][:1]}")
     ctx.close()
 
-    # ---- E. getUserMedia 멈춤(hang) → 4초 워치독 → 복구 시트 + 주소 복사 ----
+    # ---- E. getUserMedia 멈춤(hang) → 25초 워치독 → 복구 시트 + 주소 복사 ----
     ctx, page, errs = new_ctx(b, init_script="navigator.mediaDevices && (navigator.mediaDevices.getUserMedia = () => new Promise(() => {}));", perms=["clipboard-read", "clipboard-write"])
     page.goto(base, wait_until="load"); page.wait_for_timeout(300)
     t0 = time.time()
     page.click("#startBtn"); page.wait_for_timeout(180)
     check("is-starting" in (page.locator("#startBtn").get_attribute("class") or ""), "탭 즉시 .is-starting 상태")
-    check(page.locator("#stageHint").is_visible() and "밤숨체크 시작합니다" in page.inner_text("#stageHint") and "마이크 권한" in page.inner_text("#stageHint"), "탭 즉시 중앙 안내 문구 표시")
-    page.wait_for_selector("#micSheet:not([hidden])", timeout=5500)
+    hint_text = page.inner_text("#stageHint")
+    check(page.locator("#stageHint").is_visible() and any(k in hint_text for k in ("[허용]", "밤숨체크 시작합니다", "차단")), f"탭 즉시 권한 대기 안내 표시: {hint_text!r}")
+    check(page.locator("#micSheet").is_hidden(), "권한 팝업을 기다리는 동안에는 실패 시트가 먼저 뜨지 않음(4초 시점)")
+    page.wait_for_timeout(4000)
+    check(page.locator("#micSheet").is_hidden(), "4초가 지나도 실패 시트 미표시(권한 대기)")
+    page.wait_for_selector("#micSheet:not([hidden])", timeout=23000)
     elapsed = time.time() - t0
-    check(3.6 <= elapsed <= 5.4, f"워치독 ~4초 후 복구 시트({elapsed:.2f}s)")
+    check(23.5 <= elapsed <= 27.0, f"워치독 ~25초 후 복구 시트({elapsed:.2f}s)")
     check(page.get_attribute("#micSheet", "data-reason") == "timeout", "복구 시트 사유 timeout")
     msg = page.inner_text("#micMsg")
-    check("인앱 브라우저나 권한 설정 때문에 마이크가 막혔어요" in msg and "4초" in msg, f"타임아웃 사유 문구: {msg!r}")
+    check("인앱 브라우저나 권한 설정 때문에 마이크가 막혔어요" in msg and "25초" in msg, f"타임아웃 사유 문구: {msg!r}")
     check("is-starting" not in (page.locator("#startBtn").get_attribute("class") or ""), "타임아웃 후 시작 버튼 상태 해제")
     check(page.locator("#startBtn").is_enabled(), "타임아웃 후 시작 버튼 다시 누를 수 있음")
+    page.wait_for_timeout(450)  # 슬라이드 애니메이션 종료 후 좌표 확인
     check(in_vp(page.locator("#micSheet .mic-sheet-card").bounding_box(), vp), "타임아웃 복구 시트 화면 안")
     page.screenshot(path=str(OUT / "local-click-mic-sheet.png"))
     page.click("#micCopyBtn"); page.wait_for_timeout(250)
@@ -294,7 +312,7 @@ with sync_playwright() as p:
     page.goto(base, wait_until="load"); page.wait_for_timeout(300)
     page.click("#startBtn"); page.wait_for_timeout(120)
     check("is-starting" in (page.locator("#startBtn").get_attribute("class") or ""), "마이크 시작 중 즉시 .is-starting 애니메이션")
-    check(page.locator("#stageHint").is_visible() and "밤숨체크 시작합니다" in page.inner_text("#stageHint"), "마이크 시작 중 즉시 '밤숨체크 시작합니다' 문구")
+    check(page.locator("#stageHint").is_visible() and ("밤숨체크 시작합니다" in page.inner_text("#stageHint") or "[허용]" in page.inner_text("#stageHint")), "마이크 시작 중 즉시 안내 문구")
     page.wait_for_selector("body.is-recording", timeout=6000)
     page.wait_for_timeout(300)
     check(page.locator("#bsStartBanner").is_visible() and page.inner_text("#bsStartBanner") == "밤숨체크 시작합니다", "야간 화면 상단 '밤숨체크 시작합니다' 안내")
@@ -465,9 +483,10 @@ with sync_playwright() as p:
     import urllib.parse as _up
     _body = _up.unquote(bm["href"].split("body=", 1)[1]) if "body=" in bm["href"] else ""
     report["brief_mail"]["body_head"] = _body[:120]
-    check("밤숨체크 베타 테스트 요약" in _body and "원본 음성 저장 0 B · 서버 전송 0 B" in _body, "mailto 본문에 요약 포함(디코딩 확인)")
-    ext = [u for u in errs["requests"] if not u.startswith(base) and not u.startswith("data:")]
-    check(not ext, f"웹훅 비어 있으면 외부 요청 0: {ext[:2]}")
+    check("밤숨체크 베타 테스트 요약" in _body and "원본 음성 저장 0 B · 음성 전송 없음 · 익명 수치만 기록" in _body, "mailto 본문에 요약 포함(디코딩 확인)")
+    ext = [u for u in errs["requests"] if unexpected_external(u)]
+    check(not ext, f"웹훅 비어 있으면 예상 밖 외부 요청 0: {ext[:2]}")
+    check(any(json.loads(t["post"]).get("event_type") == "start" for t in errs["telemetry"] if t["post"]) and any(json.loads(t["post"]).get("event_type") == "stop" for t in errs["telemetry"] if t["post"]), "실제 마이크 측정 → 익명 start/stop 기록(stub)")
     check(not errs["console"] and not errs["pageerror"], f"배터리·딤·메일 콘솔 오류 0 {errs['console'][:2]} {errs['pageerror'][:2]}")
     ctx.close()
     b.close(); b2.close()

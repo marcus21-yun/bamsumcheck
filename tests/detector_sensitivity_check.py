@@ -34,7 +34,8 @@ OUT = ROOT / "shots"
 OUT.mkdir(parents=True, exist_ok=True)
 EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
-FILES = ["index.html", "css/app.css", "js/store.js", "js/detector.js", "js/app.js"]
+FILES = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js"]
+TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
 
 report = {"errors": [], "checks": {}, "sim": {}, "e2e": {}}
 
@@ -58,7 +59,7 @@ for rel in FILES:
     check(not mails, f"개인 이메일 하드코딩 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
 html = (ROOT / "index.html").read_text(encoding="utf-8")
-for asset in ["css/app.css?v=20261231f", "js/store.js?v=20261231f", "js/detector.js?v=20261231f", "js/app.js?v=20261231f"]:
+for asset in ["css/app.css?v=20270101a", "js/store.js?v=20270101a", "js/telemetry.js?v=20270101a", "js/detector.js?v=20270101a", "js/app.js?v=20270101a"]:
     check(asset in html, f"cache-bust {asset}")
 
 
@@ -278,6 +279,7 @@ with sync_playwright() as p:
     page.on("console", lambda m: cons.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: perr.append(str(e)))
     page.on("request", lambda r: reqs.append(r.url))
+    ctx.route("https://zynrvdbrcwybubgbihsd.supabase.co/**", lambda route: route.fulfill(status=201, content_type="application/json", body=""))
     page.goto(base, wait_until="load")
     page.wait_for_timeout(300)
 
@@ -337,8 +339,8 @@ with sync_playwright() as p:
     page.wait_for_timeout(200)
     check(page.evaluate("() => BamAudio.CFG.startAbsDb") == -50 and page.evaluate("() => localStorage.getItem('bamsum.micSensitivity')") == "normal", "민감도 보통 복귀 저장")
 
-    ext = [u for u in reqs if not (u.startswith(base) or u.startswith("data:"))]
-    check(not ext, f"설정 화면 외부 요청 0: {ext[:3]}")
+    ext = [u for u in reqs if not (u.startswith(base) or u.startswith("data:") or u.startswith(TELEMETRY_BASE))]
+    check(not ext, f"설정 화면 예상 밖 외부 요청 0: {ext[:3]}")
     check(not cons and not perr, f"시뮬레이션 페이지 콘솔 오류 0: {cons[:2]} {perr[:2]}")
     ctx.close()
 
@@ -375,6 +377,7 @@ with sync_playwright() as p:
     pg.on("console", lambda m: cons2.append(m.text) if m.type == "error" else None)
     pg.on("pageerror", lambda e: perr2.append(str(e)))
     pg.on("request", lambda r: reqs2.append(r.url))
+    ctx2.route("https://zynrvdbrcwybubgbihsd.supabase.co/**", lambda route: route.fulfill(status=201, content_type="application/json", body=""))
     pg.goto(base, wait_until="load")
     pg.wait_for_timeout(300)
     pg.click("#startBtn")
@@ -409,8 +412,8 @@ with sync_playwright() as p:
     check(bks and bks[0]["coughLikeCount"] == 1 and bks[0]["loudBurstCount"] == 0, f"10분 버킷 카운트 1/0: {bks[:1]}")
     beta = pg.evaluate("() => BamApp.buildBetaText()")
     check("소리 민감도: 보통" in beta, "베타·종료 요약에 소리 민감도 포함")
-    ext2 = [u for u in reqs2 if not (u.startswith(base) or u.startswith("data:"))]
-    check(not ext2, f"E2E 외부 요청 0: {ext2[:3]}")
+    ext2 = [u for u in reqs2 if not (u.startswith(base) or u.startswith("data:") or u.startswith(TELEMETRY_BASE))]
+    check(not ext2, f"E2E 예상 밖 외부 요청 0: {ext2[:3]}")
     check(not cons2 and not perr2, f"E2E 콘솔 오류 0: {cons2[:2]} {perr2[:2]}")
     ctx2.close()
     b2.close()

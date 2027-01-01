@@ -19,7 +19,8 @@ EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
 URL = os.environ.get("BAM_URL", "https://bamsumcheck.diariolabs.com/")
 OUT = os.environ.get("BAM_OUT", "/workspace/work/bamsumcheck-web-v2/shots")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
-VER = "20261231f"
+VER = "20270101a"
+TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
 
 res = {"url": URL, "errors": []}
 def check(c, m):
@@ -31,7 +32,7 @@ def check(c, m):
 html = urllib.request.urlopen(URL, timeout=20).read().decode("utf-8", "replace")
 res["html_version"] = html.count("?v=" + VER)
 check("?v=" + VER in html, f"live html ?v={VER}")
-for path in [f"css/app.css?v={VER}", f"js/app.js?v={VER}", f"js/detector.js?v={VER}", f"js/store.js?v={VER}"]:
+for path in [f"css/app.css?v={VER}", f"js/telemetry.js?v={VER}", f"js/app.js?v={VER}", f"js/detector.js?v={VER}", f"js/store.js?v={VER}"]:
     try:
         r = urllib.request.urlopen(URL + path, timeout=20)
         check(r.status == 200, f"live 200 {path}")
@@ -130,15 +131,15 @@ with sync_playwright() as p:
     check("📧 요약 메일 보내기" in br["text"], f"live 요약 메일 버튼 문구: {br['text']!r}")
     check(br["href"].startswith("mailto:night-test%40example.org?subject=") and "body=" in br["href"], f"live 저장 이메일 mailto href: {br['href'][:60]!r}")
     body_dec = urllib.parse.unquote(br["href"].split("body=", 1)[1]) if "body=" in br["href"] else ""
-    check("밤숨체크 베타 테스트 요약" in body_dec and "원본 음성 저장 0 B · 서버 전송 0 B" in body_dec, "live mailto 본문에 종료 요약 포함")
+    check("밤숨체크 베타 테스트 요약" in body_dec and "원본 음성 저장 0 B · 음성 전송 없음 · 익명 수치만 기록" in body_dec, "live mailto 본문에 종료 요약 포함")
     check("밤숨체크를 종료합니다" in br["briefText"], "live 종료 브리핑 문구")
     pg.screenshot(path=OUT + "/live-brief-mail.png")
 
     all_txt = pg.inner_text("body") + " " + pg.evaluate("() => document.getElementById('reportSheet').textContent")
     res["forbidden"] = {w: all_txt.count(w) for w in FORBIDDEN if all_txt.count(w)}
     check(not res["forbidden"], f"live 금지어 0: {res['forbidden']}")
-    res["external"] = [u for u in reqs if not (u.startswith(URL) or u.startswith("data:"))]
-    check(not res["external"], f"live 웹훅 비어 있으면 외부 요청 0: {res['external'][:3]}")
+    res["external"] = [u for u in reqs if not (u.startswith(URL) or u.startswith("data:") or u.startswith(TELEMETRY_BASE))]
+    check(not res["external"], f"live 웹훅 비어 있으면 예상 밖 외부 요청 0: {res['external'][:3]}")
     res["console"] = cons
     res["pageerror"] = perr
     check(not cons and not perr, f"live 콘솔 오류 0 {cons[:2]} {perr[:2]}")

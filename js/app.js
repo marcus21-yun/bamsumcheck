@@ -1,10 +1,17 @@
 /* 밤숨체크 웹 v2 — 화면 · 기록 · 도움말 · 요약 내보내기
-   원본 음성 0 B · 서버 전송 0 B · 외부 요청 0 */
+   원본 음성 0 B · 음성 전송 없음 · 익명 수치만 기록(Supabase INSERT 전용) */
 (function (global) {
   'use strict';
 
   var S = global.BamStore;
   var A = global.BamAudio;
+  var T = global.BamTelemetry;
+
+  /* 마이크 권한 팝업을 기다리는 동안에는 짧은 실패 타이머를 걸지 않는다.
+     아이폰 Safari 는 [취소]/[허용] 팝업을 띄운 채 사용자를 기다리는데, 예전 4초 워치독이
+     팝업이 열려 있는 동안 “마이크가 응답하지 않아요”를 먼저 띄웠다. 넉넉히 25초만 기다린다. */
+  var MIC_WAIT_TIMEOUT_MS = 25000;
+  var TELEMETRY_HEARTBEAT_MS = (T && T.heartbeatMs) || 300000;
 
   var state = null;
   var viewNight = null;
@@ -347,7 +354,7 @@
     }
     if (whNote) {
       var u = savedWebhookUrl();
-      whNote.textContent = u ? '저장됨 — 종료할 때 이 주소로 요약을 자동 POST 해요.' : '비어 있음 — 외부 요청 0건 (기본값) · https:// 주소만 자동 발송에 써요.';
+      whNote.textContent = u ? '저장됨 — 종료할 때 이 주소로 요약을 자동 POST 해요.' : '비어 있음 — 종료 요약 자동 발송 안 함 (기본값) · https:// 주소만 자동 발송에 써요.';
       whNote.classList.toggle('on', !!u);
     }
   }
@@ -386,7 +393,7 @@
     }
   }
 
-  /* 웹훅 URL을 사용자가 직접 저장했을 때만 POST. 비어 있으면 외부 요청 0건. */
+  /* 웹훅 URL을 사용자가 직접 저장했을 때만 POST. 비어 있으면 종료 요약 자동 발송 없음. */
   function autoSendSummary(s) {
     var url = savedWebhookUrl();
     if (!url) return;
@@ -873,8 +880,8 @@
 
     var out = '';
     out += '<header class="r-head"><div><h3>진료 상담 참고용 1장 요약</h3><p class="r-sub">밤숨체크 · 가정용 참고 생활 기록</p></div>' +
-      '<div class="r-stamp">원본 음성 저장 0 B<br>서버 전송 0 B</div></header>';
-    out += '<p class="r-meta">기간 ' + dates[0] + ' ~ ' + dates[2] + ' (3일) · 출력 ' + S.toYmd(now) + ' ' + fmtHM(now) + ' · 이 기기 브라우저에만 저장된 기록</p>';
+      '<div class="r-stamp">원본 음성 저장 0 B<br>익명 수치만 기록</div></header>';
+    out += '<p class="r-meta">기간 ' + dates[0] + ' ~ ' + dates[2] + ' (3일) · 출력 ' + S.toYmd(now) + ' ' + fmtHM(now) + ' · 이 기기 브라우저에 저장된 기록(익명 수치만 별도 기록)</p>';
     out += '<div class="r-sec-title">1. 3일 요약</div>';
     out += '<div class="r-table-wrap"><table class="r-table"><thead><tr>' +
       '<th>날짜</th><th>측정 시간</th><th>모드</th><th>상태</th><th>기침 유사</th><th>큰 소리 구간</th><th>입마름</th><th>가슴 답답함</th><th>아침 피로감</th><th>동거인</th>' +
@@ -957,6 +964,56 @@
     scrollToEl(el('morning'));
   }
 
+  /* ================== 기기·브라우저 판별 (iOS Safari 안내용) ================== */
+  function platformInfo() {
+    if (T && typeof T.platform === 'function') return T.platform();
+    return { ios: false, android: false, safari: false, inApp: false, deviceType: 'other', uaShort: 'other' };
+  }
+
+  /* ================== 익명 수치 텔레메트리 (실패해도 조용히 무시) ================== */
+  function telemetryTotals(r) {
+    var cough = 0, loud = 0;
+    (r.buckets || []).forEach(function (b) { cough += b.coughLikeCount || 0; loud += b.loudBurstCount || 0; });
+    return { coughCount: cough, loudCount: loud };
+  }
+  function telemetryInfo(r, endAt) {
+    var t = telemetryTotals(r);
+    var info = {
+      sensitivity: r.session.sensitivity || micSensitivity,
+      durationSec: Math.max(0, Math.round((endAt - r.session.startAt) / 1000)),
+      coughCount: t.coughCount,
+      loudCount: t.loudCount
+    };
+    if (r.lastFloor != null) info.bgDb = r.lastFloor;
+    if (r.peakDb != null) info.peakDb = r.peakDb;
+    if (endAt != null) info.endedAt = endAt;
+    return info;
+  }
+  function telemetryStart(r) {
+    try {
+      if (!T || !r || r.testMode || r.telemetry) return;
+      r.telemetry = T.newSession(r.session.startAt);
+      T.start(r.telemetry, { sensitivity: r.session.sensitivity || micSensitivity });
+      clearInterval(r.telemetryTimer);
+      r.telemetryTimer = setInterval(function () { if (rec === r) telemetryHeartbeat(r); }, TELEMETRY_HEARTBEAT_MS);
+    } catch (e) { /* 텔레메트리는 화면·기록을 절대 막지 않는다 */ }
+  }
+  function telemetryHeartbeat(r) {
+    try {
+      if (!T || !r || r.testMode || !r.telemetry) return;
+      T.heartbeat(r.telemetry, telemetryInfo(r, null));
+    } catch (e) { /* noop */ }
+  }
+  function telemetryEnd(r, endAt, kind) {
+    try {
+      if (!T || !r || r.testMode || !r.telemetry) return;
+      clearInterval(r.telemetryTimer);
+      r.telemetryTimer = null;
+      if (kind === 'interrupt') T.interrupt(r.telemetry, telemetryInfo(r, endAt));
+      else T.stop(r.telemetry, telemetryInfo(r, endAt));
+    } catch (e) { /* noop */ }
+  }
+
   /* ================== 측정 시작 ================== */
   function showMicMsg(text, withFallback) {
     var sheet = el('micSheet');
@@ -976,13 +1033,31 @@
   }
 
   function micFailureInfo(reason) {
-    if (reason === 'denied') return { title: '마이크 권한이 거부됐어요', msg: '마이크 권한이 거부됐어요. 주소창의 자물쇠(또는 사이트 설정) → 마이크를 ‘허용’으로 바꾸고 다시 눌러 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.', fb: true };
-    if (reason === 'timeout') return { title: '마이크가 응답하지 않아요', msg: '인앱 브라우저나 권한 설정 때문에 마이크가 막혔어요. 4초 안에 응답이 없어 멈췄어요. Chrome에서 열거나 아래 테스트 모드로 야간 화면을 먼저 확인해 보세요.', fb: true };
+    var P = platformInfo();
+    if (reason === 'denied') {
+      if (P.ios && P.safari) return { title: '마이크 권한이 거부됐어요', msg: '마이크 권한이 거부됐어요. 아이폰은 설정 앱 → Safari → 마이크를 켠 뒤 일반 탭에서 페이지를 새로 열어 다시 눌러 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.', fb: true };
+      if (P.ios) return { title: '마이크 권한이 거부됐어요', msg: '마이크 권한이 거부됐어요. 아이폰은 Safari 일반 탭에서 열고, 설정 앱 → Safari → 마이크를 켠 뒤 다시 눌러 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.', fb: true };
+      return { title: '마이크 권한이 거부됐어요', msg: '마이크 권한이 거부됐어요. 주소창의 자물쇠(또는 사이트 설정) → 마이크를 ‘허용’으로 바꾸고 다시 눌러 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.', fb: true };
+    }
+    if (reason === 'timeout') {
+      if (P.ios && P.safari) return { title: '마이크가 응답하지 않아요', msg: '아이폰 Safari에서 25초 안에 마이크 응답이 없었어요. 권한 팝업이 뜨면 [허용]을 눌러 주세요. 계속 안 되면 일반 탭(개인정보 보호 브라우징 아님)에서 다시 시도하고, 설정 앱 → Safari → 마이크도 확인해 주세요.', fb: true };
+      if (P.ios && P.inApp) return { title: '마이크가 응답하지 않아요', msg: '인앱 브라우저에서는 아이폰 마이크 권한이 막힐 수 있어요. Safari 일반 탭에서 열어 주세요. 아래 테스트 모드로 야간 화면을 먼저 확인해 보셔도 돼요.', fb: true };
+      if (P.ios) return { title: '마이크가 응답하지 않아요', msg: '25초 안에 마이크 응답이 없었어요. 주소창의 마이크 권한을 [허용]으로 바꾸거나 Safari에서 열어 주세요. 아래 테스트 모드로 야간 화면을 먼저 확인해 보셔도 돼요.', fb: true };
+      return { title: '마이크가 응답하지 않아요', msg: '인앱 브라우저나 권한 설정 때문에 마이크가 막혔어요. 25초 안에 응답이 없어 멈췄어요. Chrome에서 열거나 아래 테스트 모드로 야간 화면을 먼저 확인해 보세요.', fb: true };
+    }
     if (reason === 'nodevice') return { title: '마이크를 찾지 못했어요', msg: '마이크를 찾지 못했어요. 마이크가 있는 기기에서 다시 시도해 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.', fb: true };
     if (reason === 'busy') return { title: '마이크가 다른 앱에서 쓰이고 있어요', msg: '마이크가 다른 앱에서 쓰이고 있어요. 통화·녹음 앱을 닫고 다시 눌러 주세요.', fb: false };
     if (reason === 'insecure') return { title: 'https 주소에서만 마이크를 쓸 수 있어요', msg: '마이크는 https 주소에서만 쓸 수 있어요. https://bamsumcheck.diariolabs.com/?start=1 로 열어 주세요.', fb: false };
     if (reason === 'unsupported') return { title: '이 브라우저는 마이크를 지원하지 않아요', msg: '이 브라우저는 마이크 측정을 지원하지 않아요. 크롬·사파리 최신 버전에서 열어 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.', fb: true };
     return { title: '마이크를 시작하지 못했어요', msg: '인앱 브라우저나 권한 설정 때문에 마이크가 막혔어요. 잠시 뒤 다시 시도해 주세요. 오늘은 측정 없이 아침 자가 체크만 남길 수 있어요.', fb: true };
+  }
+
+  /* iOS Safari 에서는 “Chrome에서 열기”라고 안내하지 않는다 — Safari 설정·일반 탭 안내로 맞춘다 */
+  function copyButtonDefaultLabel() {
+    var P = platformInfo();
+    if (P.ios && P.safari) return '이 페이지 주소 복사';
+    if (P.ios) return '주소 복사 (Safari에서 열기)';
+    return '주소 복사 (Chrome에서 열기)';
   }
 
   function showMicSheet(reason) {
@@ -992,6 +1067,8 @@
     if (title) title.textContent = info.title;
     showMicMsg(info.msg, info.fb);
     if (sheet) sheet.setAttribute('data-reason', reason || 'error');
+    var cb = el('micCopyBtn');
+    if (cb) cb.textContent = copyButtonDefaultLabel();
     var rb = el('micRetryBtn');
     if (rb) { try { rb.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
   }
@@ -1000,9 +1077,12 @@
   function copyChromeUrl() {
     var url = 'https://bamsumcheck.diariolabs.com/?start=1';
     function ok() {
-      showToast('주소를 복사했어요. Chrome 주소창에 붙여 넣어 열어 주세요.');
+      var P = platformInfo();
+      showToast((P.ios && P.safari) ? '주소를 복사했어요. 일반 탭 주소창에 붙여 넣어 열 수 있어요.'
+        : P.ios ? '주소를 복사했어요. Safari 주소창에 붙여 넣어 열어 주세요.'
+          : '주소를 복사했어요. Chrome 주소창에 붙여 넣어 열어 주세요.');
       var b = el('micCopyBtn');
-      if (b) { b.textContent = '복사됨 ✓ — Chrome 주소창에 붙여 넣어 주세요'; setTimeout(function () { b.textContent = '주소 복사 (Chrome에서 열기)'; }, 2400); }
+      if (b) { b.textContent = '복사됨 ✓'; setTimeout(function () { b.textContent = copyButtonDefaultLabel(); }, 2400); }
     }
     function fallback() {
       var ta = document.createElement('textarea');
@@ -1033,8 +1113,18 @@
     }
     var hint = el('stageHint');
     if (hint) {
-      if (on) { hint.textContent = '밤숨체크 시작합니다 · 마이크 권한을 확인하는 중…'; hint.hidden = false; }
+      if (on) { hint.textContent = '권한 팝업에서 [허용]을 눌러 주세요'; hint.hidden = false; }
       else hint.hidden = true;
+    }
+    if (on && hint && global.navigator.permissions && global.navigator.permissions.query) {
+      /* 권한이 이미 허용된 기기라면 팝업 안내 대신 준비 중 문구로 바꾼다 (지원 기기만) */
+      try {
+        global.navigator.permissions.query({ name: 'microphone' }).then(function (st) {
+          if (!starting || !hint) return;
+          if (st && st.state === 'granted') hint.textContent = '밤숨체크 시작합니다 · 마이크 준비 중';
+          else if (st && st.state === 'denied') hint.textContent = '마이크 권한이 차단되어 있어요';
+        }).catch(function () { /* noop */ });
+      } catch (e) { /* noop */ }
     }
   }
   function clearStartingUi() { setStartingUi(false); }
@@ -1071,14 +1161,14 @@
     hideRecoverAlert();
     setStartingUi(true);
 
-    /* 어떤 탭이든 4초 안에 응답이 없으면 멈추고 화면 안쪽 복구 시트를 띄운다 */
+    /* 권한 팝업([취소]/[허용])을 기다리는 동안에는 실패로 보지 않는다 — 25초의 넉넉한 상한만 둔다 */
     attempt.watchdog = setTimeout(function () {
       if (attempt.superseded || rec || activeAttempt !== attempt) return;
       attempt.superseded = true;
       activeAttempt = null;
       clearStartingUi();
       showMicSheet('timeout');
-    }, 4000);
+    }, MIC_WAIT_TIMEOUT_MS);
 
     A.start({
       onTick: onAudioTick, onEvent: onAudioEvent, onState: onAudioState,
@@ -1181,11 +1271,15 @@
       persistTimer: null,
       testMode: false,
       targetMs: targetHours * 3600000,
-      ringMarkers: []
+      ringMarkers: [],
+      peakDb: null,
+      telemetry: null,
+      telemetryTimer: null
     };
     wakeState = ('wakeLock' in navigator) ? 'pending' : 'unsupported';
     S.save(state);
 
+    telemetryStart(rec);
     openBedside();
     updateWakeUi();
     requestWakeLock();
@@ -1226,6 +1320,7 @@
     var bi = Math.floor(elapsed / 600000);
     ensureBucket(bi);
     if (stats.floor != null) rec.lastFloor = stats.floor;
+    if (stats.db != null) rec.peakDb = rec.peakDb == null ? stats.db : Math.max(rec.peakDb, stats.db);
     if (stats.phase !== 'calibrating' && stats.delta != null && stats.audioState === 'running') {
       rec.totalN[bi] += 1;
       if (stats.quiet) rec.quietN[bi] += 1;
@@ -1477,6 +1572,7 @@
       .concat(r.buckets || []);
     S.prune(state);
     S.save(state);
+    telemetryEnd(r, ts, 'interrupt');
 
     var msg = interruptMessage(ts, s.interruptReason);
     setText(el('bsBrandText'), '밤숨체크 · 측정 중단됨');
@@ -1683,6 +1779,7 @@
       .concat(r.buckets || []);
     S.prune(state);
     S.save(state);
+    telemetryEnd(r, endAt, 'stop');
 
     closeBedside();
     viewNight = s.nightDate;
@@ -1747,7 +1844,7 @@
       var tagTxt = x.mode === 'DEMO' ? '(예시)' : x.mode === 'MANUAL' ? '(화면 테스트)' : x.status === 'INTERRUPTED' ? '(중단됨)' : x.interruptReason === 'MIC_DENIED' ? '(권한 거부)' : x.interruptReason === 'MANUAL' ? '(수동)' : '';
       return shortDate(nd) + ' 기침 유사 ' + tx.cough + '·큰 소리 ' + tx.loud + tagTxt + (x.aggregated ? ' (' + nightSummaryText(x) + ')' : '');
     }).join(' / '));
-    L.push('원본 음성 저장 0 B · 서버 전송 0 B');
+    L.push('원본 음성 저장 0 B · 음성 전송 없음 · 익명 수치만 기록');
     return L.join('\n');
   }
 
@@ -1787,7 +1884,7 @@
     {
       id: 'perm', chip: '마이크 권한 허용법',
       keys: ['권한', '마이크', '허용', '차단', 'permission', '안떠', '안떠요'],
-      a: '‘오늘 밤 체크 시작’을 누르면 브라우저가 마이크 권한을 물어요. ‘허용’을 누르면 돼요. 실수로 ‘차단’했다면 주소창 왼쪽의 자물쇠·설정 아이콘 → 사이트 설정 → 마이크를 ‘허용’으로 바꾸고 새로고침해 주세요. 아이폰 사파리는 설정 앱 → Safari → 마이크에서도 확인할 수 있어요. 권한을 허용하지 않아도 ‘아침 자가 체크’만 따로 남길 수 있어요.'
+      a: '‘오늘 밤 체크 시작’을 누르면 브라우저가 마이크 권한을 물어요. ‘허용’을 누르면 돼요. 실수로 ‘차단’했다면 주소창 왼쪽의 자물쇠·설정 아이콘 → 사이트 설정 → 마이크를 ‘허용’으로 바꾸고 새로고침해 주세요. 아이폰 사파리는 설정 앱 → Safari → 마이크를 켜고, 개인정보 보호 브라우징(시크릿 탭)이 아닌 일반 탭에서 열어 주세요. 권한을 허용하지 않아도 ‘아침 자가 체크’만 따로 남길 수 있어요.'
     },
     {
       id: 'wake', chip: '화면 꺼짐·화면 유지 안내',
@@ -1797,7 +1894,7 @@
     {
       id: 'zero', chip: '원본 음성 0 B 원리',
       keys: ['원본', '0 b', '0b', '녹음', '음성', '전송', '서버', '파일', '0바이트', '저장'],
-      a: '마이크 소리는 기기 안에서만 ‘얼마나 큰 소리인지(음량)’와 ‘얼마나 길게 이어지는지’, ‘얼마나 잦게 떨리는지’ 같은 숫자로 바뀌어요. 녹음 파일은 만들지 않고, 소리 데이터는 메모리에서 바로 버려요. 기록으로 남는 건 10분마다의 횟수와 비율뿐이고, 어디로도 보내지 않아요(서버 전송 0 B).'
+      a: '마이크 소리는 기기 안에서만 ‘얼마나 큰 소리인지(음량)’와 ‘얼마나 길게 이어지는지’, ‘얼마나 잦게 떨리는지’ 같은 숫자로 바뀌어요. 녹음 파일은 만들지 않고, 소리 데이터는 메모리에서 바로 버려요. 녹음 파일·음성 데이터는 어디로도 보내지 않아요(음성 전송 0 B). 측정 시작·종료 시각, 기침 유사·큰 소리 횟수, 배경 dB, 민감도, 기기 종류 같은 익명 숫자 요약만 별도로 기록돼요.'
     },
     {
       id: 'false', chip: '선풍기·옆 사람 오탐 안내',
@@ -2143,6 +2240,7 @@
       if (document.visibilityState === 'hidden') {
         rec.hiddenAt = Date.now();
         persistRecording();
+        telemetryHeartbeat(rec);
       } else {
         if (rec.hiddenAt) {
           var gap = Date.now() - rec.hiddenAt;
@@ -2171,7 +2269,7 @@
         }
       }
     });
-    global.addEventListener('pagehide', function () { if (rec) persistRecording(); });
+    global.addEventListener('pagehide', function () { if (rec) { persistRecording(); telemetryHeartbeat(rec); } });
     global.addEventListener('beforeunload', function () { if (rec) persistRecording(); });
     global.addEventListener('error', function () {
       if (rec) abortNightCheck('JS_ERROR');
@@ -2238,6 +2336,7 @@
     getRingMarkers: function () { return (rec && rec.ringMarkers) ? rec.ringMarkers.slice() : []; },
     buildBetaText: buildBetaText,
     isEmergency: isEmergency,
-    findFaq: findFaq
+    findFaq: findFaq,
+    platform: platformInfo
   };
 })(window);
