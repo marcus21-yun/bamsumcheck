@@ -829,6 +829,46 @@ body.dim-active .dim-ind{border-color:rgba(120,105,78,.45);color:#6F6248}
 }
 .mail-hint:hover{background:rgba(94,234,212,.12)}
 body.is-recording .mail-hint{display:none}
+/* 홈 첫 화면의 선택 안내: 내 기침 1번 맞춰 보기 (대기 중에만 · 야간 화면에서는 숨김) */
+.cal-hint{
+  position:absolute;left:50%;top:-80px;transform:translateX(-50%);z-index:4;
+  appearance:none;cursor:pointer;max-width:calc(100vw - 32px);
+  display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:5px 12px;border-radius:999px;
+  border:1px solid rgba(129,140,248,.3);background:rgba(129,140,248,.07);color:#C7D2FE;
+  font-size:11.5px;font-weight:800;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+.cal-hint:hover{background:rgba(129,140,248,.14)}
+.cal-hint[hidden]{display:none}
+body.is-recording .cal-hint{display:none}
+
+/* ================= 설정: 내 기침 1번 맞춰 보기 (선택) ================= */
+.cough-cal-row{flex-direction:column;align-items:stretch;gap:8px}
+.cough-cal-row .target-head{flex:0 0 auto}
+.cough-cal-row .cal-row-btns{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:0 0 auto}
+.cough-cal-row .voice-toggle{flex:1 1 auto;min-width:0}
+.cough-cal-row .mail-clear{flex:0 0 auto}
+.cough-cal-row .mail-clear{min-height:44px}
+.cough-cal-row .voice-toggle[disabled]{opacity:.45;cursor:default}
+.cal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.cal-steps{display:flex;gap:6px;list-style:none;margin:0 0 10px;padding:0;counter-reset:calstep}
+.cal-steps li{
+  flex:1 1 0;min-width:0;counter-increment:calstep;position:relative;
+  padding:7px 6px 7px 24px;border-radius:10px;border:1px solid rgba(148,183,224,.2);background:rgba(7,13,25,.4);
+  font-size:11px;font-weight:800;line-height:1.3;color:#7C8BA3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.cal-steps li::before{
+  content:counter(calstep);position:absolute;left:7px;top:50%;transform:translateY(-50%);
+  width:13px;height:13px;border-radius:50%;border:1px solid currentColor;font-size:9px;line-height:13px;text-align:center;
+}
+.cal-steps li.is-on{color:#CCFBF1;border-color:rgba(94,234,212,.55);background:rgba(94,234,212,.1)}
+.cal-steps li.is-done{color:#A9F3E6;border-color:rgba(94,234,212,.28)}
+.cal-sheet .mic-msg{margin-bottom:6px}
+.cal-sub{margin:0 0 10px;font-size:12px;font-weight:600;line-height:1.55;color:var(--muted);word-break:keep-all}
+.cal-detail{margin:0 0 10px;padding:9px 11px;border-radius:12px;border:1px solid rgba(94,234,212,.28);background:rgba(94,234,212,.07);font-size:12px;font-weight:700;line-height:1.55;color:#CCFBF1;word-break:keep-all}
+.cal-privacy{margin:10px 0 0;font-size:11px;font-weight:700;line-height:1.55;color:#7DD3FC;word-break:keep-all}
+.cal-sheet .mic-msg.is-error{color:#FECDD3}
+.cal-sheet .mic-msg.is-ok{color:#A7F3D0}
 
 /* ================= 종료 브리핑: 요약 메일 ================= */
 .brief-mail-row{display:flex;align-items:center;gap:8px;margin:0 0 10px}

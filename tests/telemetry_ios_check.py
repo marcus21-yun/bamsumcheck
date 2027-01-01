@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """밤숨체크 PR #8 검증 — 익명 수치 텔레메트리(Supabase INSERT 전용) + 아이폰 Safari 버그 3건
 
-- 정적: 공개(publishable) 키만 사용 · service_role/원본 UA 없음 · 허용된 숫자/enum 필드만 · 캐시버전 20270101b
+- 정적: 공개(publishable) 키만 사용 · service_role/원본 UA 없음 · 허용된 숫자/enum 필드만 · 캐시버전 20270101c
 - 텔레메트리: 실제 마이크 시작→start, 화면 숨김(pagehide)→heartbeat, 종료→stop, 중단→interrupt (같은 session_key)
   · payload 키·타입·범위가 Supabase CHECK 제약 안 (원본 음성·이름·이메일·전화번호 없음)
   · 테스트 모드(MANUAL)는 전송 0
@@ -76,7 +76,7 @@ check("heartbeat" in tele and "keepalive" in tele, "heartbeat · keepalive 지�
 check("HEARTBEAT_DEBOUNCE_MS = 2000" in tele and "lastHeartbeatAt" in tele, "heartbeat 2초 디바운스 상수·상태")
 
 html = (ROOT / "index.html").read_text(encoding="utf-8")
-for asset in ["css/app.css?v=20270101b", "js/store.js?v=20270101b", "js/telemetry.js?v=20270101b", "js/detector.js?v=20270101b", "js/app.js?v=20270101b"]:
+for asset in ["css/app.css?v=20270101c", "js/store.js?v=20270101c", "js/telemetry.js?v=20270101c", "js/detector.js?v=20270101c", "js/app.js?v=20270101c"]:
     check(asset in html, f"cache-bust {asset}")
 check("음성 녹음·전송 없음 · 익명 수치만 기록" in html, "헤더/푸터 미시카피: 음성 녹음·전송 없음 · 익명 수치만 기록")
 check("서버 전송 0 B" not in html and "서버 전송 0 B" not in (ROOT / "js/app.js").read_text(encoding="utf-8"), "거짓이 된 '서버 전송 0 B' 문구 0")

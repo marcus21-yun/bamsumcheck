@@ -124,6 +124,7 @@
     var echo = el('micSensEcho');
     if (echo) echo.textContent = SENS_LABEL[micSensitivity] || '보통';
     if (!rec) setText(el('bsCal'), '배경 소음 — dB · 대기 중 · 민감도 ' + (SENS_LABEL[micSensitivity] || '보통'));
+    updateCoughCalUi();
   }
 
   function setMicSensitivity(v) {
@@ -133,6 +134,227 @@
     if (rec && rec.session) rec.session.sensitivity = v;
     applyMicSensitivity();
     showToast('소리 민감도를 ‘' + SENS_LABEL[v] + '’로 설정했어요.');
+  }
+
+  /* ---------- 내 기침 1번 맞춰 보기 (선택 · 원본 음성 0 B · 숫자만) ---------- */
+  var USER_PROFILE_KEY = 'bamsum.userProfile';
+  var userProfile = null;
+  var coughCal = null;        /* 진행 중인 맞춤 측정 { id, phase, done, watchdog } */
+  var coughCalSeq = 0;
+  var coughCalViewPhase = 'idle';
+
+  function profileEchoText() {
+    if (userProfile) return '맞춤 적용됨 · 기침 기준 ' + Math.round(userProfile.coughPeakAbsDb) + ' dB';
+    var pk = (A && A.CFG && A.CFG.coughPeakAbsDb != null) ? A.CFG.coughPeakAbsDb : -46;
+    return '기본 기준 사용 중 · 기침 ' + Math.round(pk) + ' dB';
+  }
+
+  function syncCalSteps() {
+    var sheet = el('coughCalSheet');
+    var phase = (!sheet || sheet.hidden) ? 'idle' : coughCalViewPhase;
+    var cur = phase === 'floor' ? 0 : phase === 'listen' ? 1 : phase === 'success' ? 2 : -1;
+    var pairs = [['calStepFloor', 0], ['calStepCough', 1], ['calStepSave', 2]];
+    pairs.forEach(function (p) {
+      var node = el(p[0]);
+      if (!node) return;
+      var idx = p[1];
+      node.classList.toggle('is-on', phase !== 'success' && cur === idx);
+      node.classList.toggle('is-done', phase === 'success' || (cur >= 0 && cur > idx));
+    });
+  }
+
+  function updateCoughCalUi() {
+    var echo = el('coughCalEcho');
+    if (echo) echo.textContent = profileEchoText();
+    var rst = el('coughCalReset');
+    if (rst) rst.hidden = !userProfile;
+    var sheet = el('coughCalSheet');
+    var sheetOpen = !!(sheet && !sheet.hidden);
+    var btn = el('coughCalBtn');
+    if (btn) {
+      btn.textContent = userProfile ? '다시 맞추기' : '맞춰 보기';
+      var off = !!(rec || starting || coughCal);
+      btn.disabled = off;
+      btn.setAttribute('aria-disabled', off ? 'true' : 'false');
+    }
+    var hint = el('coughCalHintBtn');
+    if (hint) {
+      hint.hidden = !!(rec || starting || scaffoldOn() || coughCal || sheetOpen);
+      hint.textContent = userProfile
+        ? '내 기침 맞춤 적용됨 (' + Math.round(userProfile.coughPeakAbsDb) + ' dB) ›'
+        : '내 기침 1번 맞춰 보기 (선택) ›';
+    }
+    syncCalSteps();
+  }
+
+  function loadUserProfile() {
+    var raw = null;
+    try { raw = global.localStorage.getItem(USER_PROFILE_KEY); } catch (e) { raw = null; }
+    var clean = null;
+    if (raw) {
+      try { clean = A.setUserProfile(JSON.parse(raw)); } catch (e) { clean = null; }
+      if (!clean) { try { global.localStorage.removeItem(USER_PROFILE_KEY); } catch (e) { /* noop */ } }
+    } else if (A && A.setUserProfile) {
+      A.setUserProfile(null);
+    }
+    userProfile = clean || null;
+    updateCoughCalUi();
+  }
+
+  function persistUserProfile(measured) {
+    var p = A.buildPersonalProfile(measured);
+    if (!p) return null;
+    p.at = Date.now();
+    var clean = A.setUserProfile(p);
+    userProfile = clean || null;
+    if (clean) { try { global.localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(clean)); } catch (e) { /* noop */ } }
+    updateCoughCalUi();
+    return clean;
+  }
+
+  function resetUserProfile() {
+    userProfile = null;
+    if (A && A.setUserProfile) A.setUserProfile(null);
+    try { global.localStorage.removeItem(USER_PROFILE_KEY); } catch (e) { /* noop */ }
+    updateCoughCalUi();
+    showToast('내 기침 맞춤을 초기화했어요 — 기본 기준으로 돌아갔어요.');
+  }
+
+  function setCoughCalMsg(msg, kind) {
+    var m = el('coughCalMsg');
+    if (!m) return;
+    m.textContent = msg;
+    m.className = 'mic-msg' + (kind ? ' is-' + kind : '');
+  }
+
+  function renderCoughCalState(phase, info) {
+    info = info || {};
+    coughCalViewPhase = phase;
+    var sub = el('coughCalSub'), detail = el('coughCalDetail');
+    var retry = el('coughCalRetry'), done = el('coughCalDone');
+    if (retry) retry.hidden = true;
+    if (detail) detail.hidden = true;
+    if (done) done.textContent = '취소';
+    if (phase === 'opening') {
+      setCoughCalMsg('마이크를 준비하고 있어요…');
+      if (sub) sub.textContent = '권한 팝업이 뜨면 [허용]을 눌러 주세요.';
+    } else if (phase === 'floor') {
+      setCoughCalMsg('잠깐 조용히 — 방 소음을 재는 중 (2초)');
+      if (sub) sub.textContent = '특별히 아무것도 하지 마세요.';
+    } else if (phase === 'listen') {
+      setCoughCalMsg('평소처럼 기침 1번(또는 ‘콜록’) 해 주세요');
+      if (sub) sub.textContent = '최대 6초 듣고, 기침 소리의 숫자 3개만 기억해요.';
+    } else if (phase === 'success') {
+      var p = info.profile || userProfile;
+      setCoughCalMsg('맞춤 적용됨 · 기침 기준 ' + Math.round(p.coughPeakAbsDb) + ' dB', 'ok');
+      if (sub) sub.textContent = '다음 측정부터 내 기침에 맞춘 기준을 써요.';
+      if (detail) {
+        detail.hidden = false;
+        detail.textContent = '이 기침: ' + p.peakDb + ' dB · ' + (p.durationMs / 1000).toFixed(2) + '초 · 영교차율 ' + p.avgZcr +
+          ' / 적용: 기준 ' + p.coughPeakAbsDb + ' dB · 최대 ' + p.coughMaxMs + ' ms · 영교차율 ≥ ' + p.coughZcrMin;
+      }
+      if (done) done.textContent = '확인';
+    } else if (phase === 'error') {
+      setCoughCalMsg(info.msg || '기침 소리를 듣지 못했어요. 다시 시도해 주세요.', 'error');
+      if (sub) sub.textContent = info.sub || '';
+      if (retry) retry.hidden = false;
+      if (done) done.textContent = '닫기';
+    }
+    syncCalSteps();
+  }
+
+  function coughCalErrorText(reason) {
+    if (reason === 'silent') return '기침 소리가 잘 들리지 않았어요. 평소처럼 ‘콜록’ 하고 다시 시도해 주세요.';
+    if (reason === 'denied') return '마이크 권한이 거부되어 있어요. 주소창의 사이트 설정에서 마이크를 허용으로 바꾸고 다시 시도해 주세요.';
+    if (reason === 'timeout') return '25초 안에 마이크 응답이 없었어요. 권한 팝업이 뜨면 [허용]을 누르고 다시 시도해 주세요.';
+    if (reason === 'nodevice') return '마이크를 찾지 못했어요. 마이크가 있는 기기에서 다시 시도해 주세요.';
+    if (reason === 'busy') return '마이크가 다른 곳에서 쓰이고 있어요. 통화·녹음 앱을 닫고 다시 시도해 주세요.';
+    if (reason === 'unsupported' || reason === 'insecure') return '이 브라우저에서는 마이크를 쓸 수 없어요. https 주소의 크롬·사파리에서 다시 시도해 주세요.';
+    return '맞춤 측정을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+  }
+
+  function armCoughWatchdog(c, ms) {
+    if (!coughCal || coughCal !== c) return;
+    clearTimeout(c.watchdog);
+    c.watchdog = setTimeout(function () {
+      if (!coughCal || coughCal !== c || c.done) return;
+      try { if (A.stopCalibration) A.stopCalibration(); } catch (e) { /* noop */ }
+      c.done = true;
+      coughCal = null;
+      renderCoughCalState('error', { msg: coughCalErrorText('timeout'), sub: '기본 기준은 그대로 유지돼요 — 맞춤은 선택이에요.' });
+      updateCoughCalUi();
+    }, ms);
+  }
+
+  /* 2초 방 소음 + 최대 6초 듣기 → 숫자 3개만 저장 (원본 음성은 어디에도 남기지 않음) */
+  function openCoughCal() {
+    if (rec || (A.isRunning && A.isRunning())) { showToast('측정 중에는 내 기침 맞춤을 할 수 없어요.'); return; }
+    if (coughCal) return;
+    var sheet = el('coughCalSheet');
+    if (!sheet) return;
+    var id = ++coughCalSeq;
+    var c = { id: id, phase: 'opening', done: false, watchdog: null };
+    coughCal = c;
+    sheet.hidden = false;
+    document.body.classList.add('sheet-lock');
+    renderCoughCalState('opening');
+    updateCoughCalUi();
+    /* iOS Safari 권한 팝업을 기다리는 시간은 PR #8과 같은 25초 — 짧은 워치독으로 끊지 않는다 */
+    armCoughWatchdog(c, MIC_WAIT_TIMEOUT_MS);
+    A.measureCough({
+      isStale: function () { return !coughCal || coughCal.id !== id; },
+      onPhase: function () {
+        if (!coughCal || coughCal.id !== id) return;
+        coughCal.phase = 'listen';
+        armCoughWatchdog(c, 9000); /* 6초 듣기 + 여유 */
+        renderCoughCalState('listen');
+      }
+    }).then(function (res) {
+      if (!coughCal || coughCal.id !== id || coughCal.done) return;
+      clearTimeout(coughCal.watchdog);
+      if (res && res.ok) {
+        var p = persistUserProfile(res);
+        coughCal.done = true;
+        coughCal = null;
+        if (p) {
+          renderCoughCalState('success', { profile: p });
+          updateCoughCalUi();
+          showToast('내 기침 맞춤을 적용했어요 · 기침 기준 ' + Math.round(p.coughPeakAbsDb) + ' dB');
+        } else {
+          renderCoughCalState('error', { msg: '기침 기준을 계산하지 못했어요. 다시 시도해 주세요.', sub: '' });
+          updateCoughCalUi();
+        }
+        return;
+      }
+      var why = (res && res.reason) || 'error';
+      coughCal.done = true;
+      coughCal = null;
+      if (why === 'cancelled') { closeCoughCal(); return; }
+      renderCoughCalState('error', { msg: coughCalErrorText(why), sub: '기본 기준은 그대로 유지돼요 — 맞춤은 선택이에요.' });
+      updateCoughCalUi();
+    }).catch(function () {
+      if (!coughCal || coughCal.id !== id) return;
+      clearTimeout(coughCal.watchdog);
+      coughCal.done = true;
+      coughCal = null;
+      renderCoughCalState('error', { msg: coughCalErrorText('error'), sub: '기본 기준은 그대로 유지돼요 — 맞춤은 선택이에요.' });
+      updateCoughCalUi();
+    });
+  }
+
+  function closeCoughCal() {
+    if (coughCal) {
+      var c = coughCal;
+      coughCal = null;
+      c.done = true;
+      clearTimeout(c.watchdog);
+      try { if (A.stopCalibration) A.stopCalibration(); } catch (e) { /* noop */ }
+    }
+    coughCalViewPhase = 'idle';
+    var sheet = el('coughCalSheet');
+    if (sheet) sheet.hidden = true;
+    document.body.classList.remove('sheet-lock');
+    updateCoughCalUi();
   }
 
   /* ---------- 왼쪽 세로 배터리 게이지 · 정직한 예상 소모량 ---------- */
@@ -1282,6 +1504,7 @@
     }
     var mailHint = el('emailHintBtn');
     if (mailHint) mailHint.hidden = !!on;
+    updateCoughCalUi();
     var hint = el('stageHint');
     if (hint) {
       if (on) { hint.textContent = '권한 팝업에서 [허용]을 눌러 주세요'; hint.hidden = false; }
@@ -1311,6 +1534,7 @@
   function startNightCheck(opts) {
     opts = opts || {};
     if (rec) return;
+    if (coughCal) closeCoughCal();
     var now = Date.now();
     if (activeAttempt && !opts.auto && (now - activeAttempt.startedAt) < 900) return;
     var id = ++startSeq;
@@ -1638,6 +1862,7 @@
     updateStartButtonState();
     updateWakeUi();
     applyBedsideDim();
+    updateCoughCalUi();
     setDockActive('dockStart');
     var sb = el('startBtn');
     if (sb) { sb.disabled = false; try { sb.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
@@ -1650,6 +1875,7 @@
     resetScopeIdle();
     updateStartButtonState();
     updateBattHomeVisibility();
+    updateCoughCalUi();
     setDockActive('dockStart');
     var st = el('startBtn');
     if (st) { try { st.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
@@ -2399,6 +2625,25 @@
       var em = el('summaryEmail');
       if (em) { try { em.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
     });
+    /* 내 기침 1번 맞춰 보기 (선택): 홈 안내 · 설정 버튼 · 시트 */
+    var calHint = el('coughCalHintBtn');
+    if (calHint) calHint.addEventListener('click', function () {
+      scrollToEl(el('coughCalRow') || el('settingsSec'));
+      var cb = el('coughCalBtn');
+      if (cb) { try { cb.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+    });
+    var calBtn = el('coughCalBtn');
+    if (calBtn) calBtn.addEventListener('click', openCoughCal);
+    var calReset = el('coughCalReset');
+    if (calReset) calReset.addEventListener('click', resetUserProfile);
+    var calClose = el('coughCalClose');
+    if (calClose) calClose.addEventListener('click', closeCoughCal);
+    var calDone = el('coughCalDone');
+    if (calDone) calDone.addEventListener('click', closeCoughCal);
+    var calRetry = el('coughCalRetry');
+    if (calRetry) calRetry.addEventListener('click', openCoughCal);
+    var calBack = el('coughCalBackdrop');
+    if (calBack) calBack.addEventListener('click', closeCoughCal);
     /* 야간 화면을 한 번 탭하면 4초 동안 잠깐 밝게 (중앙 ■ 종료 버튼 탭은 바로 종료) */
     document.addEventListener('click', function (e) {
       if (!dimActive()) return;
@@ -2446,6 +2691,8 @@
 
     document.addEventListener('keydown', function (e) {
       if ((e.key === 'Escape' || e.key === 'Esc')) {
+        var csheet = el('coughCalSheet');
+        if (csheet && !csheet.hidden) { closeCoughCal(); return; }
         var sheet = el('micSheet');
         if (sheet && !sheet.hidden) { hideMicMsg(); clearStartingUi(); return; }
         if (document.body.classList.contains('drawer-open')) { closeDrawer(); setDockActive('dockStart'); }
@@ -2509,6 +2756,7 @@
     }
     loadTargetHours();
     loadSensitivity();
+    loadUserProfile();
     loadVoiceBriefing();
     loadDimSettings();
     loadSummaryMail();
@@ -2548,6 +2796,8 @@
     isRecording: function () { return !!rec; },
     getTargetHours: function () { return targetHours; },
     getSensitivity: function () { return micSensitivity; },
+    getUserProfile: function () { return userProfile ? JSON.parse(JSON.stringify(userProfile)) : null; },
+    getCoughCalState: function () { return { busy: !!(coughCal || (A.isCalibrating && A.isCalibrating())), view: coughCalViewPhase }; },
     getDimMode: function () { return dimModeOn; },
     getDimLevel: function () { return dimLevel; },
     getBatteryInfo: function () { return { supported: battery.supported, level: battery.level, charging: battery.charging, estimatePct: batteryEstimatePct() }; },
