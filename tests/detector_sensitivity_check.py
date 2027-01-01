@@ -59,7 +59,7 @@ for rel in FILES:
     check(not mails, f"개인 이메일 하드코딩 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
 html = (ROOT / "index.html").read_text(encoding="utf-8")
-for asset in ["css/app.css?v=20270101b", "js/store.js?v=20270101b", "js/telemetry.js?v=20270101b", "js/detector.js?v=20270101b", "js/app.js?v=20270101b"]:
+for asset in ["css/app.css?v=20270101c", "js/store.js?v=20270101c", "js/telemetry.js?v=20270101c", "js/detector.js?v=20270101c", "js/app.js?v=20270101c"]:
     check(asset in html, f"cache-bust {asset}")
 
 
@@ -190,7 +190,7 @@ SIM_JS = r"""
     [[-30, 1000], [-26, 1200]].forEach((b, k) => {
       const at = calFrames + 600 + k * 1000;
       const n = Math.round(b[1] / 50);
-      for (let j = 0; j < n; j++) frames[at + j] = [b[0], 320];
+      for (let j = 0; j < n; j++) frames[at + j] = [b[0], 180]; /* 기침 최소 영교차율 280 미만 = 저주파 지속 큰 소리 */
     });
     return { frames };
   }
@@ -204,7 +204,7 @@ SIM_JS = r"""
     for (let j = 0; j < 5; j++) frames[at + j] = [-30, 1500];
     // 큰 소리: -34 dB(+18) 1000 ms
     at = calFrames + 1000;
-    for (let j = 0; j < 20; j++) frames[at + j] = [-34, 320];
+    for (let j = 0; j < 20; j++) frames[at + j] = [-34, 180];
     return { frames };
   }
 

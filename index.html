@@ -17,7 +17,7 @@
 <meta property="og:title" content="밤숨체크 — 오늘 밤 체크">
 <meta property="og:description" content="원본 음성 저장 0 B. 화면 켜 둔 채 밤 소리를 숫자로만 세어 3일 생활 패턴 기록과 진료 상담 참고용 1장 요약을 만들어요.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/app.css?v=20270101b">
+<link rel="stylesheet" href="css/app.css?v=20270101c">
 </head>
 <body>
 
@@ -79,6 +79,7 @@
         <span class="sr-only">오늘 밤 체크 시작</span>
       </button>
       <button type="button" id="emailHintBtn" class="mail-hint" aria-label="아침 요약 메일 받을 이메일 설정으로 이동">✉️ 아침 요약 메일 받기 (선택) ›</button>
+      <button type="button" id="coughCalHintBtn" class="cal-hint" aria-label="내 기침 1번 맞춰 보기 설정으로 이동">내 기침 1번 맞춰 보기 (선택) ›</button>
     </div>
 
     <!-- 정중앙 원 바로 아래 얇은 고정 영역: 대기 때도 같은 높이를 비워 둔다(내용만 교체) -->
@@ -226,6 +227,17 @@
       </div>
     </div>
 
+    <div class="voice-row cough-cal-row" id="coughCalRow">
+      <div class="target-head">
+        <p class="target-k">내 기침 1번 맞춰 보기 (선택)</p>
+        <p class="target-desc">평소처럼 기침을 1번 내서 내 기침 소리를 재면 기침 기준을 맞춰요. 안 맞춰도 기본 기준으로 충분해요. 지금 <b id="coughCalEcho">기본 기준 사용 중</b></p>
+      </div>
+      <div class="cal-row-btns">
+        <button type="button" class="voice-toggle" id="coughCalBtn">맞춰 보기</button>
+        <button type="button" class="mail-clear" id="coughCalReset" hidden>초기화</button>
+      </div>
+    </div>
+
     <div class="voice-row">
       <div class="target-head">
         <p class="target-k">종료 음성 브리핑</p>
@@ -345,6 +357,33 @@
   <p class="faq-foot">서버로 아무것도 보내지 않는 오프라인 도움말이에요.</p>
 </dialog>
 
+<!-- 내 기침 1번 맞춰 보기: 2초 방 소음 + 최대 6초 듣기 → 숫자 3개만으로 기준 보정 (원본 음성 0 B) -->
+<div id="coughCalSheet" class="mic-sheet cal-sheet" role="dialog" aria-modal="true" aria-labelledby="coughCalTitle" hidden>
+  <div class="mic-sheet-backdrop" id="coughCalBackdrop"></div>
+  <div class="mic-sheet-card">
+    <div class="cal-head">
+      <div>
+        <p class="ms-eyebrow">1회 개인 맞춤 · 선택</p>
+        <h2 id="coughCalTitle" class="ms-title">내 기침 1번 맞춰 보기</h2>
+      </div>
+      <button type="button" class="faq-close" id="coughCalClose" aria-label="기침 맞춤 닫기">✕</button>
+    </div>
+    <ol class="cal-steps" aria-label="맞춤 순서">
+      <li id="calStepFloor">2초 방 소음</li>
+      <li id="calStepCough">기침 1번</li>
+      <li id="calStepSave">숫자 3개 저장</li>
+    </ol>
+    <p id="coughCalMsg" class="mic-msg" role="status" aria-live="polite">마이크를 준비하고 있어요…</p>
+    <p id="coughCalSub" class="cal-sub">권한 팝업이 뜨면 [허용]을 눌러 주세요.</p>
+    <p id="coughCalDetail" class="cal-detail" hidden></p>
+    <div class="ms-actions">
+      <button type="button" class="ms-btn ms-primary" id="coughCalRetry" hidden>다시 시도</button>
+      <button type="button" class="ms-btn ms-ghost" id="coughCalDone">닫기</button>
+    </div>
+    <p class="cal-privacy">원본 음성 0 B · 소리 크기·길이·영교차율, 숫자만 이 기기에 저장하고 서버로 보내지 않아요.</p>
+  </div>
+</div>
+
 <!-- 마이크 실패 시 화면 안쪽 복구 시트 (스크롤 아래가 아닌 지금 화면 위에) -->
 <div id="micSheet" class="mic-sheet" role="dialog" aria-modal="true" aria-labelledby="micSheetTitle" hidden>
   <div class="mic-sheet-backdrop" id="micSheetBackdrop"></div>
@@ -398,9 +437,9 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/store.js?v=20270101b"></script>
-<script src="js/telemetry.js?v=20270101b"></script>
-<script src="js/detector.js?v=20270101b"></script>
-<script src="js/app.js?v=20270101b"></script>
+<script src="js/store.js?v=20270101c"></script>
+<script src="js/telemetry.js?v=20270101c"></script>
+<script src="js/detector.js?v=20270101c"></script>
+<script src="js/app.js?v=20270101c"></script>
 </body>
 </html>

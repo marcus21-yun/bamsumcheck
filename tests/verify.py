@@ -353,8 +353,8 @@ def run():
           let base = 5000;
           for (let i = 1; i <= 4; i++) h.feed(-30, 1500, base + i * 50);
           for (let i = 5; i <= 10; i++) { const r = h.feed(-50, 100, base + i * 50); r.events.forEach(e => out.push(e)); }
-          // 1초 쿨다운 안의 같은 기침 → 무시
-          base = 5800;
+          // 650ms 쿨다운 안의 같은 기침 → 무시 (PR #10: 쿨다운 1000→650ms)
+          base = 5600;
           for (let i = 1; i <= 4; i++) h.feed(-30, 1500, base + i * 50);
           for (let i = 5; i <= 10; i++) { const r = h.feed(-50, 100, base + i * 50); r.events.forEach(e => out.push(e)); }
           // 큰 소리: +14dB, 1000ms, zcr 300
