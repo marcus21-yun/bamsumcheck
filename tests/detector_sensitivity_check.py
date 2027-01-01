@@ -29,10 +29,10 @@ os.environ["LD_LIBRARY_PATH"] = (
 )
 from playwright.sync_api import sync_playwright
 
-ROOT = Path("/workspace/work/bamsumcheck-web-v2")
+ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "shots"
 OUT.mkdir(parents=True, exist_ok=True)
-EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
+EXE = os.environ.get("BAM_CHROME")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
 FILES = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js"]
 TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
@@ -59,7 +59,7 @@ for rel in FILES:
     check(not mails, f"개인 이메일 하드코딩 0: {rel}")
 check((ROOT / "CNAME").read_text().strip() == "bamsumcheck.diariolabs.com", "CNAME intact")
 html = (ROOT / "index.html").read_text(encoding="utf-8")
-for asset in ["css/app.css?v=20270101e", "js/store.js?v=20270101e", "js/telemetry.js?v=20270101e", "js/detector.js?v=20270101e", "js/app.js?v=20270101e"]:
+for asset in ["css/app.css?v=20270101f", "js/store.js?v=20270101f", "js/telemetry.js?v=20270101f", "js/detector.js?v=20270101f", "js/app.js?v=20270101f"]:
     check(asset in html, f"cache-bust {asset}")
 
 

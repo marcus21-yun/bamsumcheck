@@ -17,7 +17,7 @@
 <meta property="og:title" content="밤숨체크 — 오늘 밤 체크">
 <meta property="og:description" content="원본 음성 저장 0 B. 화면 켜 둔 채 밤 소리를 숫자로만 세어 3일 생활 패턴 기록과 진료 상담 참고용 1장 요약을 만들어요.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/app.css?v=20270101e">
+<link rel="stylesheet" href="css/app.css?v=20270101f">
 </head>
 <body>
 
@@ -50,6 +50,16 @@
   <section class="hero stage" id="scaffold" aria-label="오늘 밤 체크 시작">
     <h1 id="heroTitle" class="sr-only">밤숨체크 — 오늘 밤 체크</h1>
 
+    <div class="prep">
+      <div class="challenge"></div>
+      <div class="check-dots" id="checkDots"></div>
+      <div id="conditions" role="group" aria-label="오늘 컨디션 (선택)">
+        <button type="button" aria-pressed="false">평소</button>
+        <button type="button" aria-pressed="false">감기·기침</button>
+        <button type="button" aria-pressed="false">피곤</button>
+        <button type="button" aria-pressed="false">음주</button>
+      </div>
+    </div>
     <div id="ring" class="ring-wrap">
       <svg class="sleep-ring" id="homeRing" viewBox="0 0 168 168" aria-hidden="true" focusable="false">
         <defs>
@@ -121,7 +131,7 @@
   <!-- 아래로 스크롤하면 나오는 정보·설정 (로그인 없음 · 기기 전용) -->
   <section class="below-fold" id="infoSec" tabindex="-1" aria-label="소개와 안내">
     <p class="stage-cap"><span class="stage-dot" aria-hidden="true"></span>충전기 연결 · 원본 음성 0 B</p>
-    <p class="lead">휴대폰을 충전기에 꽂고 <b>화면만 켜 둔 채</b> 주무세요. 소리는 기기 안에서만 숫자로 바뀌고, 녹음 파일은 만들지 않아요. <b>로그인·계정 없이</b> 3일 기록은 이 기기 브라우저에 남고, 음성은 보내지 않은 채 <b>익명 수치만</b> 따로 기록돼요. 코골이 유사·정적 간격 같은 <b>참고용 소리 패턴은 추정치</b>이며 의료 판단이 아니에요.</p>
+    <p class="lead">휴대폰을 충전기에 꽂고 <b>화면만 켜 둔 채</b> 주무세요. 소리는 기기 안에서만 숫자로 바뀌고, 녹음 파일은 만들지 않아요. <b>로그인·계정 없이</b> 상세 기록 3일과 비교용 숫자 8일, 챌린지 진행도는 이 기기에 남고, 음성은 보내지 않은 채 <b>익명 수치만</b> 따로 기록돼요. 코골이 유사·정적 간격 같은 <b>참고용 소리 패턴은 추정치</b>이며 의료 판단이 아니에요.</p>
     <p class="privacy-line">음성 녹음·전송 없음 · 익명 수치만 기록 · 이메일 입력 시에만 종료 요약 발송</p>
     <p class="stage-sub" id="stageSub">마이크 권한을 묻고 어두운 야간 화면으로 바뀌어요</p>
     <p class="sleep-target-note" id="sleepTargetNote">권장 수면 8시간 기준 · 야간 화면에서 남은 시간만큼 원형 링이 줄어들어요</p>
@@ -133,7 +143,7 @@
       <li>음성 전송 없음</li>
       <li>익명 수치만 기록</li>
       <li>무착용</li>
-      <li>3일 로컬 저장</li>
+      <li>상세 3일 · 비교 요약 8일</li>
       <li>로그인 없음</li>
     </ul>
   </section>
@@ -148,6 +158,7 @@
       <span class="pill">이 기기에만 저장</span>
     </div>
 
+    <div class="challenge"></div>
     <div class="day-strip" id="dayStrip" role="tablist" aria-label="날짜 선택"></div>
 
     <div id="result" class="result" aria-live="polite"></div>
@@ -251,6 +262,9 @@
             <p class="target-desc">평소 기침 1번의 크기·길이를 재서 기준을 맞춰요. 원본 음성 0 B</p>
           </div>
         </div>
+        <label class="floor-choice">조용한 방 소음 기준 잡기
+          <select id="floorTime"><option value="2">2초</option><option value="5">5초</option></select>
+        </label>
         <p class="cal-status"><i class="cal-status-dot" aria-hidden="true"></i><b id="coughCalEcho" class="cal-echo">기본 기준 사용 중 · 기침 -46 dB</b></p>
         <div class="cal-row-btns">
           <button type="button" class="cal-primary" id="coughCalBtn">맞춰 보기</button>
@@ -412,6 +426,7 @@
       <li id="calStepCough">기침 1번</li>
       <li id="calStepSave">숫자 3개 저장</li>
     </ol>
+    <span id="floorBadge" class="pill" hidden></span>
     <p id="coughCalMsg" class="mic-msg" role="status" aria-live="polite">마이크를 준비하고 있어요…</p>
     <p id="coughCalSub" class="cal-sub">권한 팝업이 뜨면 [허용]을 눌러 주세요.</p>
     <p id="coughCalDetail" class="cal-detail" hidden></p>
@@ -463,6 +478,7 @@
 
 <div id="briefBox" class="brief-box" role="status" aria-live="polite" hidden>
   <p class="brief-k">밤숨체크 종료 브리핑</p>
+  <div id="nightReport" hidden></div>
   <p id="briefText" class="brief-text"></p>
   <div class="brief-mail-row">
     <a class="brief-mail" id="briefMailBtn" href="mailto:?subject=&amp;body=">📧 요약 메일 보내기</a>
@@ -476,9 +492,9 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/store.js?v=20270101e"></script>
-<script src="js/telemetry.js?v=20270101e"></script>
-<script src="js/detector.js?v=20270101e"></script>
-<script src="js/app.js?v=20270101e"></script>
+<script src="js/store.js?v=20270101f"></script>
+<script src="js/telemetry.js?v=20270101f"></script>
+<script src="js/detector.js?v=20270101f"></script>
+<script src="js/app.js?v=20270101f"></script>
 </body>
 </html>

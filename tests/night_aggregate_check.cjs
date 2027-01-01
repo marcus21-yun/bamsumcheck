@@ -81,6 +81,12 @@ const server = http.createServer((req, res) => {
         webhooks.push(JSON.parse(req.postData()));
         return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'ok' });
       }
+      if (req.url() === 'https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions' && req.method() === 'POST') {
+        const body = req.postDataJSON();
+        assert.ok(['start', 'stop'].includes(body.event_type));
+        assert.ok(!/email|memo|audio|condition_tag/i.test(req.postData()));
+        return route.fulfill({ status: 201, headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
       if (new URL(req.url()).origin === origin && req.method() === 'GET') return route.continue();
       unexpected.push(req.method() + ' ' + req.url());
       return route.abort();

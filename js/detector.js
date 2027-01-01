@@ -653,7 +653,7 @@
         if (phase === 'floor') {
           if (floorStart == null) floorStart = ts;
           calib.push(s.db);
-          if (ts - floorStart >= CAL_FLOOR_MS && calib.length >= 10) {
+          if (ts - floorStart >= (opts.floorSeconds === 5 ? 5000 : CAL_FLOOR_MS) && calib.length >= 10) {
             floor = calibrateFloor(calib);
             phase = 'listen';
             listenStart = ts;
@@ -692,6 +692,7 @@
         }
       }
 
+      if (opts.onPhase) opts.onPhase({ phase: 'floor' });
       timer = setInterval(tick, CFG.frameMs);
       tick();
     });

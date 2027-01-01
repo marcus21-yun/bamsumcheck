@@ -28,10 +28,10 @@ os.environ["LD_LIBRARY_PATH"] = (
 )
 from playwright.sync_api import sync_playwright
 
-ROOT = Path("/workspace/work/bamsumcheck-web-v2")
+ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "shots"
 OUT.mkdir(parents=True, exist_ok=True)
-EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
+EXE = os.environ.get("BAM_CHROME")
 
 report = {"errors": [], "checks": {}, "rects": {}}
 

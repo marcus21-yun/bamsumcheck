@@ -8,7 +8,7 @@
   var SUPABASE_URL = 'https://zynrvdbrcwybubgbihsd.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_GFZKpVGdAFb55eVT95yGLw_vd4NU-C8';
   var ENDPOINT = SUPABASE_URL + '/rest/v1/bamsum_sessions';
-  var APP_VERSION = 'web-20270101e';
+  var APP_VERSION = 'web-20270101f';
   var HEARTBEAT_MS = 300000; /* 5분 */
   var HEARTBEAT_DEBOUNCE_MS = 2000; /* 탭 숨김+pagehide 동시 발생 시 heartbeat 중복 행 방지 */
 
@@ -94,6 +94,9 @@
     if (info.maxPauseSec != null) { var mp = clampInt(info.maxPauseSec, 0, 86400); if (mp != null) body.max_pause_sec = mp; }
     if (info.quietPct != null) { var qr = clampInt(info.quietPct, 0, 100); if (qr != null) body.quiet_ratio = qr; }
     if (info.interruptedCount != null) { var ic = clampInt(info.interruptedCount, 0, 1000); if (ic != null) body.interrupted_count = ic; }
+    if (eventType === 'stop' && info.condition) {
+      body.condition_tag = pickEnum(info.condition, ['평소', '감기·기침', '피곤', '음주'], null);
+    }
     return body;
   }
 
@@ -101,7 +104,7 @@
     try {
       if (!sess || !sess.key) return false;
       if (typeof global.fetch !== 'function') return false;
-      var payload = JSON.stringify(buildBody(sess, eventType, info));
+      var body = buildBody(sess, eventType, info);
       var p = global.fetch(ENDPOINT, {
         method: 'POST',
         mode: 'cors',
@@ -110,9 +113,21 @@
           'Content-Type': 'application/json',
           'Prefer': 'return=minimal'
         },
-        body: payload,
+        body: JSON.stringify(body),
         keepalive: true /* 탭이 닫히거나 화면이 숨겨져도 전송을 시도한다 */
       });
+      // Older PostgREST schemas reject the entire insert before writing a row.
+      if (body.condition_tag && p && p.then) {
+        p = p.then(function (response) {
+          if (response.status !== 400) return;
+          return response.json().then(function (err) {
+            if (err.code !== 'PGRST204' || String(err.message).indexOf('condition_tag') < 0) return;
+            var legacy = Object.assign({}, info);
+            delete legacy.condition;
+            send(sess, eventType, legacy);
+          });
+        });
+      }
       if (p && typeof p.catch === 'function') p.catch(function () { /* 조용히 무시 */ });
       return true;
     } catch (e) { return false; }

@@ -15,10 +15,10 @@ os.environ["LD_LIBRARY_PATH"] = (
 )
 from playwright.sync_api import sync_playwright
 
-EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
-URL = "https://bamsumcheck.diariolabs.com/"
+EXE = os.environ.get("BAM_CHROME")
+URL = os.environ.get("BAM_URL", "https://bamsumcheck.diariolabs.com/")
 TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
-OUT = "/workspace/work/bamsumcheck-web-v2/shots"
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shots")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
 
 res = {"url": URL, "errors": []}
@@ -29,9 +29,9 @@ def check(c, m):
 
 # 1) 정적 배포 확인: HTML 에 새 캐시 버전, CSS/JS 200
 html = urllib.request.urlopen(URL, timeout=20).read().decode("utf-8", "replace")
-res["html_version_b"] = html.count("?v=20270101b")
-check("?v=20270101b" in html, "live html ?v=20270101b")
-for path in ["css/app.css?v=20270101b", "js/telemetry.js?v=20270101b", "js/app.js?v=20270101b", "js/detector.js?v=20270101b"]:
+res["html_version_b"] = html.count("?v=20270101f")
+check("?v=20270101f" in html, "live html ?v=20270101f")
+for path in ["css/app.css?v=20270101f", "js/telemetry.js?v=20270101f", "js/app.js?v=20270101f", "js/detector.js?v=20270101f"]:
     try:
         r = urllib.request.urlopen(URL + path, timeout=20)
         check(r.status == 200, f"live 200 {path}")

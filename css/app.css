@@ -1113,3 +1113,44 @@ body.is-recording .cal-hint{display:none}
   .r-table th:nth-child(2){width:15% !important}
   .r-night-total{display:block;font-size:6.8pt}
 }
+
+/* Preparation stays outside the fixed ring and measurement controls. */
+.prep{position:absolute;bottom:calc(50% + 119px);width:min(100%,330px)}
+body.is-recording .prep{display:none}
+.challenge label,.check-dots,#conditions,.floor-choice{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--ink2)}
+.challenge label{justify-content:space-between;font-weight:700;margin:0 0 14px}
+.challenge progress{flex:1;min-width:40px;width:40%;height:5px;border:0;appearance:none;background:#223451;border-radius:50px;overflow:hidden}
+.challenge progress::-webkit-progress-bar{background:#223451}
+.challenge progress::-webkit-progress-value{background:var(--cyan);border-radius:50px}
+.challenge progress::-moz-progress-bar{background:var(--cyan)}
+.check-dots{gap:16px;margin-bottom:7px}
+.check-dots b{color:var(--cyan);font-size:10px}
+#conditions button,.floor-choice select,#feedbackCTA{background:var(--bg2);color:var(--ink2);border:1px solid var(--card-b2);border-radius:99px;min-height:36px;padding:5px 12px;font-size:13px;font-weight:700;cursor:pointer}
+#conditions button[aria-pressed=true],#feedbackCTA{background:var(--cyan);color:var(--teal-ink)}
+.floor-choice{justify-content:space-between;margin:12px 0}
+.ring-wrap .mail-hint{top:-123px}
+.ring-wrap .cal-hint{top:-160px}
+/* Keep the gauge on the left and the help button on the right clear. */
+.prep .challenge{position:absolute;bottom:174px;width:min(100%, calc(100vw - 144px));left:50%;transform:translateX(-50%)}
+@media(max-width:400px){
+  #conditions{gap:5px}
+  #conditions button{padding-inline:8px}
+  .check-dots{gap:10px}
+}
+@media(max-height:760px){
+  .prep .challenge{bottom:126px}
+  .prep .challenge label{margin-bottom:2px}
+  .ring-wrap .mail-hint,.ring-wrap .cal-hint{top:-103px;font-size:11px;padding:3px 10px;min-height:26px}
+  .ring-wrap .cal-hint{top:-133px}
+}
+@media(max-height:660px){.hero.stage{min-height:550px}}
+.brief-box{max-height:calc(100svh - var(--dock-h) - var(--safe-b) - 30px);overflow:auto}
+#nightReport{margin-bottom:12px}
+#nightReport h3{font-size:18px;margin:0}
+#nightReport p{font-size:12px;color:var(--ink2);margin:2px 0 8px}
+#nightReport table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#nightReport :is(th,td){text-align:right;padding:5px 0;border-bottom:1px solid var(--card-b)}
+#nightReport th:first-child{text-align:left}
+#nightReport thead{font-size:11px;color:var(--muted)}
+#nightReport td:nth-child(2){color:var(--cyan);font-weight:800}
+#feedbackCTA{display:block;text-align:center;width:100%;margin-top:12px;min-height:42px;line-height:30px}

@@ -74,6 +74,8 @@ function buildBody_(s) {
   var cough = intIn_(s.cough, 0, 100000);
   var loud = intIn_(s.loud, 0, 100000);
   lines.push('· 기침 유사: ' + (cough === null ? '—' : cough + '회'));
+  var delta = intIn_(s.coughDelta, -100000, 100000);
+  if (delta !== null) lines.push('· 직전 밤 대비 기침 유사: ' + (delta > 0 ? '+' : '') + delta + '회');
   lines.push('· 큰 소리: ' + (loud === null ? '—' : loud + '회'));
   var snore = intIn_(s.snore, 0, 100000);
   var snoreMin = intIn_(s.snoreMin, 0, 1440);

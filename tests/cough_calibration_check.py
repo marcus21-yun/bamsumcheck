@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """밤숨체크 PR #10 검증 — 기침 감지 완화 + 선택 1회 개인 맞춤('내 기침 1번 맞춰 보기')
 
-- 정적: 금지어 0 · MediaRecorder/Blob 0 · 캐시버전 20270101e · APP_VERSION web-20270101e ·
+- 정적: 금지어 0 · MediaRecorder/Blob 0 · 캐시버전 20270101f · APP_VERSION web-20270101f ·
   텔레메트리 필드 변화 0(개인 맞춤은 localStorage 숫자만) · 홈 선택 안내(측정 중 숨김) · 설정 행·시트
 - 규칙 엔진 합성 검증:
   · 기본 보통: coughMaxMs 1200 · coughZcrMin 280 · coughCooldownMs 650 · startAbsDb -50 · coughPeakAbsDb -46 유지
@@ -38,10 +38,10 @@ os.environ["LD_LIBRARY_PATH"] = (
 )
 from playwright.sync_api import sync_playwright
 
-ROOT = Path("/workspace/work/bamsumcheck-web-v2")
+ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "shots"
 OUT.mkdir(parents=True, exist_ok=True)
-EXE = "/workspace/tools/chs/chrome-headless-shell-linux64/chrome-headless-shell"
+EXE = os.environ.get("BAM_CHROME")
 FORBIDDEN = ["진단", "처방", "치료", "확진", "판정", "완치", "의료기기", "수면무호흡", "질환", "환자", "스크리닝", "위험군 판별"]
 FILES = ["index.html", "css/app.css", "js/store.js", "js/telemetry.js", "js/detector.js", "js/app.js"]
 TELEMETRY_BASE = "https://zynrvdbrcwybubgbihsd.supabase.co/rest/v1/bamsum_sessions"
@@ -73,9 +73,9 @@ det = (ROOT / "js/detector.js").read_text(encoding="utf-8")
 appjs = (ROOT / "js/app.js").read_text(encoding="utf-8")
 tele = (ROOT / "js/telemetry.js").read_text(encoding="utf-8")
 
-for asset in ["css/app.css?v=20270101e", "js/store.js?v=20270101e", "js/telemetry.js?v=20270101e", "js/detector.js?v=20270101e", "js/app.js?v=20270101e"]:
+for asset in ["css/app.css?v=20270101f", "js/store.js?v=20270101f", "js/telemetry.js?v=20270101f", "js/detector.js?v=20270101f", "js/app.js?v=20270101f"]:
     check(asset in html, f"cache-bust {asset}")
-check("APP_VERSION = 'web-20270101e'" in tele, "telemetry.js: APP_VERSION web-20270101e")
+check("APP_VERSION = 'web-20270101f'" in tele, "telemetry.js: APP_VERSION web-20270101f")
 check("coughMaxMs: 1200" in det and "coughZcrMin: 280" in det and "coughCooldownMs: 650" in det, "detector.js: 기침 완화 기본값 1200/280/650")
 check("coughMaxMs: 600" not in det and "coughZcrMin: 500" not in det and "coughCooldownMs: 1000" not in det, "detector.js: 예전 600/500/1000 기본값 제거")
 check("startAbsDb: -50" in det and "coughPeakAbsDb: -46" in det, "detector.js: 보통 절대 하한 -50/-46 유지")
@@ -113,6 +113,10 @@ SIM_JS = r"""() => {
 
   BamAudio.setSensitivity('normal');
   BamAudio.setUserProfile(null);
+  out.stationary = [-56, -45, -36].map(level => {
+    const noise = bg(14400, level).map(([db], i) => [db + 2 * Math.sin(i/80), 600]);
+    return run(noise).events.length;
+  });
   const C = BamAudio.CFG;
   out.cfg = { coughMaxMs: C.coughMaxMs, coughZcrMin: C.coughZcrMin, coughCooldownMs: C.coughCooldownMs, startAbsDb: C.startAbsDb, coughPeakAbsDb: C.coughPeakAbsDb, coughPeakDb: C.coughPeakDb };
 
@@ -297,6 +301,7 @@ with sync_playwright() as p:
     check(sim["cough1300"]["cough"] == 0, f"1300ms(최대 1200 초과) → 기침 아님: {sim['cough1300']['cough']}")
     check(sim["double750"]["cough"] == 2, f"빠른 두 번 기침(750ms 간격) → 2회: {sim['double750']['cough']}")
     check(sim["double400"]["cough"] == 1, f"400ms 간격은 쿨다운(650ms) 안 → 1회: {sim['double400']['cough']}")
+    check(sim["stationary"] == [0, 0, 0], "12분 지속 배경 소음 3종 오탐 없음")
     q = sim["quiet"]
     check(q["cough"] == 0 and q["loud"] == 0, f"-77 dB 조용한 방 12분 + 숨소리·뒤척임 20회 → 0/0: cough {q['cough']} loud {q['loud']}")
     check(abs(q["floor"] + 77.1) < 0.6, f"-77 dB 방 배경 보정 유지: {q['floor']}")
