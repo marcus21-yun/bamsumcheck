@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """밤숨체크 PR #10 검증 — 기침 감지 완화 + 선택 1회 개인 맞춤('내 기침 1번 맞춰 보기')
 
-- 정적: 금지어 0 · MediaRecorder/Blob 0 · 캐시버전 20270101c · APP_VERSION web-20270101c ·
+- 정적: 금지어 0 · MediaRecorder/Blob 0 · 캐시버전 20270101d · APP_VERSION web-20270101d ·
   텔레메트리 필드 변화 0(개인 맞춤은 localStorage 숫자만) · 홈 선택 안내(측정 중 숨김) · 설정 행·시트
 - 규칙 엔진 합성 검증:
   · 기본 보통: coughMaxMs 1200 · coughZcrMin 280 · coughCooldownMs 650 · startAbsDb -50 · coughPeakAbsDb -46 유지
@@ -73,9 +73,9 @@ det = (ROOT / "js/detector.js").read_text(encoding="utf-8")
 appjs = (ROOT / "js/app.js").read_text(encoding="utf-8")
 tele = (ROOT / "js/telemetry.js").read_text(encoding="utf-8")
 
-for asset in ["css/app.css?v=20270101c", "js/store.js?v=20270101c", "js/telemetry.js?v=20270101c", "js/detector.js?v=20270101c", "js/app.js?v=20270101c"]:
+for asset in ["css/app.css?v=20270101d", "js/store.js?v=20270101d", "js/telemetry.js?v=20270101d", "js/detector.js?v=20270101d", "js/app.js?v=20270101d"]:
     check(asset in html, f"cache-bust {asset}")
-check("APP_VERSION = 'web-20270101c'" in tele, "telemetry.js: APP_VERSION web-20270101c")
+check("APP_VERSION = 'web-20270101d'" in tele, "telemetry.js: APP_VERSION web-20270101d")
 check("coughMaxMs: 1200" in det and "coughZcrMin: 280" in det and "coughCooldownMs: 650" in det, "detector.js: 기침 완화 기본값 1200/280/650")
 check("coughMaxMs: 600" not in det and "coughZcrMin: 500" not in det and "coughCooldownMs: 1000" not in det, "detector.js: 예전 600/500/1000 기본값 제거")
 check("startAbsDb: -50" in det and "coughPeakAbsDb: -46" in det, "detector.js: 보통 절대 하한 -50/-46 유지")

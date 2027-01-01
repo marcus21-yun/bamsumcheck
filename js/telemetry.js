@@ -8,7 +8,7 @@
   var SUPABASE_URL = 'https://zynrvdbrcwybubgbihsd.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_GFZKpVGdAFb55eVT95yGLw_vd4NU-C8';
   var ENDPOINT = SUPABASE_URL + '/rest/v1/bamsum_sessions';
-  var APP_VERSION = 'web-20270101c';
+  var APP_VERSION = 'web-20270101d';
   var HEARTBEAT_MS = 300000; /* 5분 */
   var HEARTBEAT_DEBOUNCE_MS = 2000; /* 탭 숨김+pagehide 동시 발생 시 heartbeat 중복 행 방지 */
 
